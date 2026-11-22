@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets / tokens — NEVER commit
+.env
+*.token
+secrets/
+.kitequant/
+
+# Data & runtime output
+data/
+runs/
+*.parquet
+*.jsonl
+!tests/fixtures/*.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Trained models (derived from data; reproducible with `kq winrate --save`)
+models/

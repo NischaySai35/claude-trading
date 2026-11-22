@@ -1,0 +1,38 @@
+# Market structure rules. [VERIFY] all values; lot sizes and freeze qty change often.
+# In live/paper mode, lot_size / tick_size / freeze_qty are refreshed from the Kite instrument
+# master every morning and these values are only fallbacks for backtests.
+
+session:
+  timezone: "Asia/Kolkata"
+  open: "09:15"
+  close: "15:30"
+  no_entry_before: "09:30"     # let the opening range form
+  no_entry_after: "14:45"
+  flatten_at: "15:10"          # our own square-off, before broker MIS auto square-off [VERIFY ~15:20-15:25]
+
+instruments:
+  NIFTY-FUT:
+    segment: FUT
+    exchange: NFO
+    lot_size: 65               # from 30-Dec-2025
+    tick_size: 0.10            # [VERIFY]
+    freeze_qty: 1800           # [VERIFY] revised ~6x in 2026
+  BANKNIFTY-FUT:
+    segment: FUT
+    exchange: NFO
+    lot_size: 30
+    tick_size: 0.20            # [VERIFY]
+    freeze_qty: 900
+  DEMO-EQ:
+    segment: EQ_INTRADAY
+    exchange: NSE
+    lot_size: 1
+    tick_size: 0.05
+    freeze_qty: 100000
+
+broker_limits:                 # Kite Connect documented limits
+  orders_per_second: 10
+  orders_per_minute: 400
+  orders_per_day: 5000
+  modifications_per_order: 25
+  sebi_unregistered_ops_threshold: 10   # per exchange segment, incl. modify/cancel

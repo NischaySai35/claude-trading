@@ -1,0 +1,27 @@
+# Control panel settings. Edit here or in the dashboard "Settings" tab.
+# COMPULSORY: instrument, capital, mode.  Everything else is optional (defaults shown).
+# Safe ranges are enforced in code (GUARDRAILS in src/kitequant/profile.py).
+instrument: NIFTY-FUT        # see config/market_rules.yaml for the list
+capital: 250000              # Rs
+mode: paper                  # paper | backtest   (live not available yet)
+
+strategy: orb                # orb | vwap_revert | macross
+timeframe_min: 15            # 1,3,5,10,15,30,60  (below 5 => charges usually exceed the move)
+risk_per_trade_pct: 1.0      # 0.25 - 2.0   % of capital lost if the stop is hit
+daily_loss_pct: 2.0          # 0.5 - 5.0    stop trading for the day
+weekly_loss_pct: 5.0         # 1 - 10
+max_drawdown_pct: 15.0       # 5 - 25       retire the strategy
+max_open_positions: 1
+max_trades_per_day: 3        # 1 - 20
+rr: 2.0                      # target = rr x stop distance
+stop_pct: 0.12               # stop width, % of price
+min_edge_to_cost: 3.0        # target must pay >= 3x charges (min 2)
+slippage_bps: 0.5
+ml_filter:
+  enabled: false             # turn on only after `kq winrate` shows an out-of-sample edge
+  model_path: models/meta_orb.txt
+  min_confidence: 0.6        # 0.5 - 0.95; higher = fewer, more selective trades
+brain:
+  mode: "off"                # off | shadow (AI debates + logs, no effect) | apply (may only shrink/block)
+  every_min: 60              # 15 - 240 minutes between debates during market hours
+  daily_usd: 5.0             # 0.5 - 20 USD hard daily Claude API budget (needs ANTHROPIC_API_KEY in .env)

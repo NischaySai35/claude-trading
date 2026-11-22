@@ -1,0 +1,25 @@
+# Hard risk limits enforced by the deterministic RiskKernel (final veto).
+# These can be TIGHTENED at runtime, never loosened, without editing this file.
+
+capital: 250000.0                # account capital used for % limits (Rs)
+
+max_daily_loss_pct: 0.02         # realized+unrealized net PnL <= -2% -> HALT for the day (sticky)
+max_weekly_loss_pct: 0.05        # enforced by the runner across sessions
+max_total_drawdown_pct: 0.15     # retire strategy to research
+
+max_risk_per_trade_pct: 0.01     # (entry - stop) * qty <= 1% of capital
+require_stop_loss: true
+
+max_position_lots: 1             # per instrument
+max_gross_notional: 2500000.0    # Rs, all positions
+max_open_positions: 2
+
+min_edge_to_cost: 3.0            # expected gross move must be >= 3x round-trip cost
+
+max_orders_per_minute: 20        # far below broker (400/min) and SEBI (10/sec) limits
+max_orders_per_day: 200
+max_price_deviation_pct: 0.01    # limit price within 1% of last price (fat-finger guard)
+
+loss_streak_limit: 3             # consecutive losing trades ->
+loss_streak_cooldown_min: 60     #   no new entries for N minutes
+max_trades_per_day: 3            # new entries per session

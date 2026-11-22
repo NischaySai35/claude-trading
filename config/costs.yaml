@@ -1,0 +1,77 @@
+# Zerodha + exchange + statutory charges, versioned by effective date.
+# The cost model applies the version in force on the trade date.
+# [VERIFY] every value against https://zerodha.com/charges/ before relying on it.
+# All percentages are written as fractions (0.0005 = 0.05%).
+#
+# Segments:
+#   EQ_INTRADAY  equity MIS
+#   EQ_DELIVERY  equity CNC
+#   FUT          equity/index futures
+#   OPT          equity/index options (turnover = premium * qty)
+
+versions:
+  - effective_from: 2024-10-01
+    note: "Post Oct-2024 STT hike and NSE uniform transaction charges"
+    gst: 0.18
+    sebi_per_crore: 10.0
+    segments:
+      EQ_INTRADAY:
+        brokerage_pct: 0.0003
+        brokerage_cap: 20.0
+        stt_sell: 0.00025
+        stt_buy: 0.0
+        exchange_txn: 0.0000297
+        stamp_buy: 0.00003
+      EQ_DELIVERY:
+        brokerage_pct: 0.0
+        brokerage_cap: 0.0
+        stt_sell: 0.001
+        stt_buy: 0.001
+        exchange_txn: 0.0000297
+        stamp_buy: 0.00015
+      FUT:
+        brokerage_pct: 0.0003
+        brokerage_cap: 20.0
+        stt_sell: 0.0002
+        stt_buy: 0.0
+        exchange_txn: 0.0000173
+        stamp_buy: 0.00002
+      OPT:
+        brokerage_flat: 20.0
+        stt_sell: 0.001
+        stt_buy: 0.0
+        exchange_txn: 0.0003503
+        stamp_buy: 0.00003
+
+  - effective_from: 2026-04-01
+    note: "Budget 2026-27 STT hike (fut 0.05%, opt 0.15% sell); exchange charges per Researcher (VERIFY)"
+    gst: 0.18
+    sebi_per_crore: 10.0
+    segments:
+      EQ_INTRADAY:
+        brokerage_pct: 0.0003
+        brokerage_cap: 20.0
+        stt_sell: 0.00025
+        stt_buy: 0.0
+        exchange_txn: 0.0000307
+        stamp_buy: 0.00003
+      EQ_DELIVERY:
+        brokerage_pct: 0.0
+        brokerage_cap: 0.0
+        stt_sell: 0.001
+        stt_buy: 0.001
+        exchange_txn: 0.0000307
+        stamp_buy: 0.00015
+      FUT:
+        brokerage_pct: 0.0003
+        brokerage_cap: 20.0
+        stt_sell: 0.0005
+        stt_buy: 0.0
+        exchange_txn: 0.0000183
+        stamp_buy: 0.00002
+      OPT:
+        brokerage_flat: 20.0
+        stt_sell: 0.0015
+        stt_buy: 0.0
+        exchange_txn: 0.0003553
+        stamp_buy: 0.00003
