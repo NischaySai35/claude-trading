@@ -744,6 +744,25 @@ def cmd_ml_train(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_pro_signal(a: argparse.Namespace) -> int:
+    """Evening check of the Pro-positioning swing signal (NSE participant OI; docs/19)."""
+    from datetime import date, timedelta
+
+    from kitequant.datalake import nse_archives
+    from kitequant.options.proswing import load_positions, signal
+
+    if not a.no_fetch:
+        nse_archives(start=date.today() - timedelta(days=10))
+    s = signal(load_positions())
+    print(f"{s.day}: Pro net-futures z {s.pro_z:+.2f} | FII net-options z {s.fii_opt_z:+.2f}")
+    if s.action == "NONE":
+        print(f"NO TRADE ({s.reason})")
+    else:
+        print(f"{s.action} at the next trading day's 09:20 ({s.reason}).")
+        print("  Option: ~10 trading days to expiry, premium ~Rs 140, 1 lot. Hold up to 5 days. PAPER.")
+    return 0
+
+
 def cmd_sell_weekly(a: argparse.Namespace) -> int:
     """Plan / paper-record / settle the weekly trend credit spread on the LIVE chain."""
     from kitequant.brokers.kite import client, fetch_history, resolve
@@ -1057,6 +1076,9 @@ def main(argv: list[str] | None = None) -> int:
     sw.add_argument("--paper", action="store_true", help="record a TRADE in the paper ledger")
     sw.add_argument("--settle", action="store_true", help="settle expired paper spreads")
     sw.set_defaults(fn=cmd_sell_weekly)
+    ps = sub.add_parser("pro-signal", help="evening: Pro-positioning swing signal (docs/19)")
+    ps.add_argument("--no-fetch", action="store_true", help="skip downloading the latest NSE file")
+    ps.set_defaults(fn=cmd_pro_signal)
     mt = sub.add_parser("ml-train", help="Qlib-style LightGBM direction model, purged walk-forward")
     mt.add_argument("--start", default="2019-01-01", help="first out-of-sample month")
     mt.add_argument("--horizon", type=int, default=30, help="label horizon, minutes")
