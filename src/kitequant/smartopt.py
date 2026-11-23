@@ -122,6 +122,10 @@ class SmartConfig(FastConfig):
     credit_stop: str = "strike"  # "strike": exit only if NIFTY breaches the sold strike
     # (sellers need room + time); "atr": the buyer-style tight ATR stop (failed: -292/trade)
     daily_ctx_on: bool = False  # 23 Nov: hand-weighted FII/global cost -26k (ML uses them)
+    # 24 Nov (docs/19): when the Pro-positioning swing signal is active (issued in the last 5
+    # trading days), only trade in its direction. 2015-26 replay: either-side scalping
+    # -23.5k/yr, against the bias -22.8k/yr, with the bias +0.9k to +4.4k/yr.
+    pro_gate: bool = True
     score_mode: str = "factors"  # "ml": score = P(up) - P(down) from the walk-forward model
 
 
@@ -183,6 +187,7 @@ class SmartOptionsTrader(FastOptionsTrader):
     levels: list[float] = field(default_factory=list)
     peak_day: float = 0.0
     daily_ctx: dict[str, float] = field(default_factory=dict)
+    pro_bias: int = 0  # +1 calls only, -1 puts only, 0 no Pro signal active (set pre-open)
     ext_score: dict[datetime, float] = field(default_factory=dict)  # ml persona, naive minute
     fut_px: float = 0.0
     fut_oi: float = 0.0
@@ -404,6 +409,9 @@ class SmartOptionsTrader(FastOptionsTrader):
             if (c_ - o) * sgn_t < 0 and abs(c_ - o) > cfg.reversal_gate * b1:
                 why.append(f"whipsaw: a {abs(c_ - o):.0f}-pt bar just went against this trade")
                 break
+        if cfg.pro_gate and self.pro_bias and sgn_t != self.pro_bias:
+            why.append(f"against the Pro-positioning bias ({'UP' if self.pro_bias > 0 else 'DOWN'};"
+                       " docs/19)")
         if cfg.core_agree and self._last_f and not cfg.contrarian:
             sg = 1 if score > 0 else -1
             if not any(self._last_f.get(k, 0) * sg > 0.2 for k in ("orb", "trend", "session")):

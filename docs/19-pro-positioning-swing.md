@@ -54,3 +54,18 @@
 All rows use Pro z ±0.84 + FII confirm, hold 5 days.
 
 **Default: premium ~Rs 60.** Paper-track it against a **Rs 40k notional cushion**, which is what the worst 11-year streak needed.
+
+## Daily scalping with the Pro direction (research/scalp_with_bias.py, 2015–2026, model-priced)
+| Daily scalping (+30% / −15%, ≤ 3 trades, 4-DTE ATM) | Per yr | +years |
+|---|---|---|
+| Either side (candles decide) | −23.5k | 1/12 |
+| Against the Pro bias | −22.8k | 1/12 |
+| **With the Pro bias** | **+0.9k** | 5/12 |
+| With bias, 1 trade, −30% stop, hold to the close | **+4.4k** | 7/12 |
+
+Intraday captures only a slice of a multi-day 0.5–1% drift, so the 5-day swing earns ~5× more. The direction filter is still the biggest single improvement found for the daily brain.
+
+**Now live: `SmartConfig.pro_gate = True`.**
+- `kq lab` loads the bias pre-open (`proswing.active_bias`: the latest signal in the last 5 NSE files).
+- When the bias is active, every persona trades only in its direction, and the reason is shown on the dashboard.
+- 25 Nov 2026: bias **UP** (19 Nov signal, Pro z −0.95, FII options z +2.40), so the brain takes calls only.

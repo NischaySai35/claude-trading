@@ -224,3 +224,17 @@ def test_credit_spread_profits_from_decay_and_caps_loss(tmp_path: Path) -> None:
     for x in t.trades:
         assert x.net >= -(10_000 * 0.35) - 1e-6
     assert any(x.net > 0 for x in t.trades), [(x.reason, x.net) for x in t.trades]
+
+
+def test_pro_gate_blocks_trades_against_the_bias(tmp_path: Path) -> None:
+    from datetime import datetime
+
+    from kitequant.core.timeutil import IST
+
+    t = make(tmp_path)
+    t.pro_bias = 1
+    now = datetime(2026, 11, 25, 11, 0, tzinfo=IST)
+    t.highs.extend([100.0] * 5)
+    t.lows.extend([99.0] * 5)
+    assert any("Pro-positioning" in w for w in t._blocked(100.0, now, -0.9))
+    assert not any("Pro-positioning" in w for w in t._blocked(100.0, now, 0.9))

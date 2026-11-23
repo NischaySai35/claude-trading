@@ -154,6 +154,17 @@ def run_lab_live(
     print(f"[lab] pre-open context: {ctx}")
     for t in traders:
         t.daily_ctx = ctx if t.cfg.daily_ctx_on else {}
+    try:
+        from kitequant.options.proswing import active_bias, load_positions
+
+        bias, sig = active_bias(load_positions())
+    except Exception as exc:  # missing files must never stop the lab
+        bias, sig = 0, None
+        print(f"[lab] Pro bias unavailable: {exc}")
+    for t in traders:
+        t.pro_bias = bias
+    print(f"[lab] Pro-positioning bias: {['DOWN (puts only)', 'none', 'UP (calls only)'][bias + 1]}"
+          + (f" from {sig.day} (Pro z {sig.pro_z:+.2f})" if sig else ""))
     traders[0].poll(kite, sym_map, now_ist())
     for t in traders[1:]:
         t.chain, t.vix, t.vix_open = traders[0].chain, traders[0].vix, traders[0].vix_open

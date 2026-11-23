@@ -88,3 +88,16 @@ def signal(rows: list[tuple[date, float, float]]) -> ProSignal:
         return ProSignal(d, pz, fz, "BUY PUT", "Pros very long (contrarian down), FII options bearish")
     why = "Pro positioning not extreme" if abs(pz) < Z_THR else "FII options do not confirm"
     return ProSignal(d, pz, fz, "NONE", why)
+
+
+def active_bias(rows: list[tuple[date, float, float]], window: int = 5) -> tuple[int, ProSignal | None]:
+    """Direction of the latest signal issued in the last `window` files (trading days): +1 UP,
+    -1 DOWN, 0 none. Feeds the daily brain's Pro gate (SmartConfig.pro_gate)."""
+    for back in range(window):
+        cut = len(rows) - back
+        if cut < LOOKBACK:
+            break
+        s = signal(rows[:cut])
+        if s.action != "NONE":
+            return (1 if s.action == "BUY CALL" else -1), s
+    return 0, None
