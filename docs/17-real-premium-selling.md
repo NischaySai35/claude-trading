@@ -90,3 +90,32 @@ Every year from 2021 on, pick the setting with the best P&L **on the earlier yea
 
 ## NSE holidays
 `kq sell-weekly` now skips NSE holidays (`config/nse_holidays.csv`, refreshed from NSE's official list by `options.weekly.refresh_holidays()`). Example: Tue 24 Nov 2026 is a holiday, so that week's expiry moved to Mon 23 Nov. The next entry is **Mon 30 Nov, 15:15–15:25** (expiry Tue 1 Dec).
+
+## Intraday exit rules (research/sell_intraday_exits.py)
+**Method:**
+- Replay the 233 real trades minute by minute on NIFTY's actual expiry-day path.
+- Price each leg with Black-76 at its own implied vol, solved from its real NSE entry close.
+- Stress test: vol raised 30% (vol rises on big moves).
+- Early exits pay exit charges plus 0.5 pt/leg slippage.
+
+| Rule | Net (IV ×1.0) | Net (IV ×1.3) | 2019–22 / 2023–26 (×1.3) | Worst | Exited early |
+|---|---|---|---|---|---|
+| **hold to expiry** | **+54.4k** | **+54.4k** | +22.9k / +31.6k | −5.9k | 0% |
+| stop 3× credit | +35.6k | +30.7k | +13.9k / +16.9k | −4.4k | 25% |
+| stop 2× credit | +16.4k | −19.2k | | −2.3k | 47% |
+| index stop at short strike | +12.9k | +4.0k | | −2.1k | 32% |
+| take profit 80% | +13.8k | +13.8k | | −5.9k | 82% |
+| take profit 50% | −9.6k | −28.4k | | −5.9k | 85% |
+
+**Account risk, 30 trades/yr, IV ×1.3:**
+
+| Rule | Rs 10k blow-up | Rs 25k blow-up | Median year |
+|---|---|---|---|
+| hold | 35% | 0.8% | +6.2k–7.8k |
+| stop 3× | 33.5% | 0.1% | +3.4k–4.3k |
+
+**Verdict: keep hold-to-expiry.**
+- On expiry day most spreads expire worthless, so take-profits only pay exit costs.
+- Stops sell at the worst moment and give up recoveries.
+- The 3× stop is the only robust alternative. It roughly halves profit and barely lowers the Rs 10k risk.
+- The capital is what fixes the risk, not the stop.
