@@ -98,6 +98,9 @@ class Tick:
     volume: float = 0.0  # cumulative day volume as reported by the feed
     bid: float | None = None
     ask: float | None = None
+    oi: float | None = None  # open interest (F&O, full mode)
+    bid_qty: float | None = None  # total quantity on all bid levels (full mode)
+    ask_qty: float | None = None  # total quantity on all ask levels (full mode)
 
 
 @dataclass(frozen=True, slots=True)

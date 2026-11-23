@@ -334,6 +334,9 @@ class KiteTickStream:
                 float(raw.get("volume_traded", raw.get("volume", 0)) or 0),
                 float(buys[0]["price"]) if buys and buys[0]["price"] else None,
                 float(sells[0]["price"]) if sells and sells[0]["price"] else None,
+                float(raw["oi"]) if raw.get("oi") else None,
+                float(raw["total_buy_quantity"]) if raw.get("total_buy_quantity") else None,
+                float(raw["total_sell_quantity"]) if raw.get("total_sell_quantity") else None,
             )
             self.last_tick_at = now_ist()
             try:

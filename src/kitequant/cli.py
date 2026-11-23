@@ -592,6 +592,176 @@ def cmd_options_research(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fast(a: argparse.Namespace) -> int:
+    from kitequant.daily_research import todays_costs
+    from kitequant.fastopt import FastConfig, run_live
+
+    cfg = FastConfig(
+        capital=a.capital,
+        risk_pct=a.risk,
+        tp=a.tp,
+        sl=a.sl,
+        max_trades=a.max_trades,
+        max_hold_min=a.hold,
+    )
+    print(
+        "PAPER MODE ONLY - no orders are sent. Research expectation (2y model study): "
+        "~61% win rate but about -Rs 116 per trade after charges+spread (docs/13)."
+    )
+    t = run_live(cfg, todays_costs())
+    wins = sum(1 for x in t.trades if x.net > 0)
+    print(
+        f"DAY RESULT: {len(t.trades)} trades, {wins} wins, net Rs {t.day_net:,.0f}, "
+        f"equity Rs {cfg.capital + t.day_net:,.0f}"
+    )
+    return 0
+
+
+def cmd_smart(a: argparse.Namespace) -> int:
+    from kitequant.daily_research import todays_costs
+    from kitequant.fastopt import run_live
+    from kitequant.smartopt import SmartConfig
+
+    cfg = SmartConfig(
+        capital=a.capital,
+        risk_pct=a.risk,
+        max_trades=a.max_trades,
+        max_hold_min=a.hold,
+        daily_loss_pct=a.daily_loss,
+        threshold=a.threshold,
+        rr=a.rr,
+        rearm_day_lock=a.rearm_day_lock,
+    )
+    print(
+        "PAPER MODE ONLY - no orders are sent. SMART multi-factor trader (docs/14): "
+        "untested strategy; judged against `kq fast` running alongside."
+    )
+    t = run_live(cfg, todays_costs(), smart=True)
+    wins = sum(1 for x in t.trades if x.net > 0)
+    print(
+        f"DAY RESULT (smart): {len(t.trades)} trades, {wins} wins, net Rs {t.day_net:,.0f}, "
+        f"equity Rs {cfg.capital + t.day_net:,.0f}"
+    )
+    return 0
+
+
+def cmd_record(a: argparse.Namespace) -> int:
+    from kitequant.recorder import record
+
+    record()
+    return 0
+
+
+def cmd_lab(a: argparse.Namespace) -> int:
+    from kitequant.daily_research import todays_costs
+    from kitequant.lab import run_lab_live, summary_table
+
+    print("PAPER MODE ONLY - brain lab: several personas trade the same live feed.")
+    ts = run_lab_live(todays_costs(), a.personas or None)
+    print(summary_table(ts))
+    return 0
+
+
+def cmd_lab_replay(a: argparse.Namespace) -> int:
+    from datetime import date as _date
+    from datetime import datetime as _dt
+    from datetime import timedelta as _td
+
+    from kitequant.brokers.kite import client
+    from kitequant.daily_research import todays_costs
+    from kitequant.lab import PERSONAS, fetch_day, replay, summary_table
+
+    kite = client()
+    if a.last:
+        end = _date.fromisoformat(a.day) if a.day else _dt.now().date()
+        rows = kite.historical_data(256265, end - _td(days=a.last * 2 + 10), end, "day")
+        days = [r["date"].date() for r in rows][-a.last :]
+    else:
+        days = [_date.fromisoformat(a.day)]
+    names = a.personas or list(PERSONAS)
+    total: dict[str, list[float]] = {n: [] for n in names}
+    for day in days:
+        try:
+            data = fetch_day(kite, day)
+        except Exception as exc:
+            print(f"{day}: skipped ({exc})")
+            continue
+        print(
+            f"\n=== {day}: {len(data['index'])} NIFTY minutes, {len(data['options'])} options, "
+            f"expiry {data['expiry']}{' (0DTE)' if data['expiry'] == day else ''}"
+        )
+        res = [replay(data, PERSONAS[n], todays_costs()) for n in names]
+        print(summary_table(res))
+        for t in res:
+            total[t.cfg.name].append(t.day_net)
+    if len(days) > 1:
+        print(f"\n=== TOTAL over {len(days)} days")
+        print(
+            f"{'persona':<12}{'days':>5}{'green':>6}{'net Rs':>10}{'avg/day':>9}{'worst day':>10}"
+        )
+        for n, v in sorted(total.items(), key=lambda kv: -sum(kv[1])):
+            if v:
+                print(
+                    f"{n:<12}{len(v):>5}{sum(1 for x in v if x > 0):>6}{sum(v):>10,.0f}"
+                    f"{sum(v) / len(v):>9,.0f}{min(v):>10,.0f}"
+                )
+    print("details: runs/lab-replay/<day>/<persona>/events.log")
+    return 0
+
+
+def cmd_lab_synth(a: argparse.Namespace) -> int:
+    from datetime import date as _date
+
+    from kitequant.daily_research import todays_costs
+    from kitequant.lab import PERSONAS
+    from kitequant.labsynth import report, run_synth
+
+    names = a.personas or list(PERSONAS)
+    if any(PERSONAS[n].score_mode == "ml" for n in names):
+        from kitequant.labsynth import load_ml_scores
+
+        print(f"loaded {load_ml_scores():,} out-of-sample ml scores")
+    print(f"MODEL-PRICED option replay {a.start}..{a.end}, personas {names} (ranking tool)")
+    rows = run_synth(
+        {n: PERSONAS[n] for n in names},
+        todays_costs(),
+        _date.fromisoformat(a.start),
+        _date.fromisoformat(a.end),
+    )
+    print(report(rows))
+    print("per-day results: runs/lab-synth/results.csv")
+    return 0
+
+
+def cmd_ml_train(a: argparse.Namespace) -> int:
+    from datetime import date as _date
+
+    from kitequant.ml.alpha import evaluate, walk_forward
+
+    oos, imp = walk_forward(_date.fromisoformat(a.start), a.horizon, a.k, a.tag)
+    print(evaluate(oos))
+    print("top features:\n" + imp.head(15).to_string())
+    return 0
+
+
+def cmd_download(a: argparse.Namespace) -> int:
+    from kitequant import datalake as dl
+
+    jobs = {
+        "kite": [dl.kite_minute, dl.kite_futures_continuous, dl.kite_options, dl.kite_daily_all],
+        "kite-minute": [dl.kite_minute],
+        "kite-fut": [dl.kite_futures_continuous],
+        "kite-options": [dl.kite_options],
+        "kite-daily": [dl.kite_daily_all],
+        "nse": [dl.nse_archives],
+        "global": [dl.global_markets],
+    }
+    for fn in jobs[a.what]:
+        fn()
+    print(dl.lake_report())
+    return 0
+
+
 def cmd_doctor(a: argparse.Namespace) -> int:
     """Pre-flight check of the whole Kite pipeline. Read-only: places no orders."""
     from kitequant.brokers import kite as k
@@ -798,6 +968,58 @@ def main(argv: list[str] | None = None) -> int:
     orr.add_argument("--vix", default="data/india_vix_daily_10y.csv")
     orr.add_argument("--skip-scalp", action="store_true")
     orr.set_defaults(fn=cmd_options_research)
+
+    fs = sub.add_parser("fast", help="PAPER fast NIFTY option buying for a small account")
+    fs.add_argument("--capital", type=float, default=10_000.0)
+    fs.add_argument("--risk", type=float, default=0.10, help="max loss per trade, fraction")
+    fs.add_argument("--tp", type=float, default=0.05, help="premium target, fraction")
+    fs.add_argument("--sl", type=float, default=0.10, help="premium stop, fraction")
+    fs.add_argument("--max-trades", type=int, default=3)
+    fs.add_argument("--hold", type=int, default=20, help="max minutes per trade")
+    fs.set_defaults(fn=cmd_fast)
+    sm = sub.add_parser("smart", help="PAPER multi-factor 0DTE option trader (adaptive weights)")
+    sm.add_argument("--capital", type=float, default=10_000.0)
+    sm.add_argument("--risk", type=float, default=0.25, help="max loss per trade, fraction")
+    sm.add_argument("--max-trades", type=int, default=999, help="paper: unlimited by default")
+    sm.add_argument("--hold", type=int, default=30, help="max minutes per trade")
+    sm.add_argument("--daily-loss", type=float, default=0.35, help="stop for the day, fraction")
+    sm.add_argument("--threshold", type=float, default=0.55, help="min |score| to enter")
+    sm.add_argument("--rr", type=float, default=2.0, help="target as a multiple of risk")
+    sm.add_argument(
+        "--rearm-day-lock",
+        action="store_true",
+        help="on restart, measure the day profit peak from the current P&L",
+    )
+    sm.set_defaults(fn=cmd_smart)
+    rc = sub.add_parser(
+        "record", help="record the full market feed (50 stocks, futures, options, depth)"
+    )
+    rc.set_defaults(fn=cmd_record)
+    dlp = sub.add_parser("download", help="bulk historical data lake (resumable)")
+    dlp.add_argument(
+        "what",
+        choices=["kite", "kite-minute", "kite-fut", "kite-options", "kite-daily", "nse", "global"],
+    )
+    dlp.set_defaults(fn=cmd_download)
+    lb = sub.add_parser("lab", help="PAPER brain lab: several personas on one live feed")
+    lb.add_argument("--personas", nargs="*", help="subset, e.g. balanced deep")
+    lb.set_defaults(fn=cmd_lab)
+    lr = sub.add_parser("lab-replay", help="replay brain personas over a past day (Kite minutes)")
+    lr.add_argument("day", nargs="?", default="", help="YYYY-MM-DD (end day with --last)")
+    lr.add_argument("--last", type=int, default=0, help="replay the last N trading days")
+    lr.add_argument("--personas", nargs="*")
+    lr.set_defaults(fn=cmd_lab_replay)
+    ls_ = sub.add_parser("lab-synth", help="many-day persona ranking with model-priced options")
+    ls_.add_argument("--start", default="2025-01-01")
+    ls_.add_argument("--end", default="2026-11-20")
+    ls_.add_argument("--personas", nargs="*")
+    ls_.set_defaults(fn=cmd_lab_synth)
+    mt = sub.add_parser("ml-train", help="Qlib-style LightGBM direction model, purged walk-forward")
+    mt.add_argument("--start", default="2019-01-01", help="first out-of-sample month")
+    mt.add_argument("--horizon", type=int, default=30, help="label horizon, minutes")
+    mt.add_argument("--k", type=float, default=1.0, help="barrier width in sigma")
+    mt.add_argument("--tag", default="h30")
+    mt.set_defaults(fn=cmd_ml_train)
 
     dr = sub.add_parser("doctor", help="read-only pre-flight check of the Kite pipeline")
     dr.add_argument("--symbols", nargs="+", default=["NIFTY-FUT"])

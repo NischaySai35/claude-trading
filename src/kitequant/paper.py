@@ -193,7 +193,10 @@ class PaperSession:
         }
         tmp = self.run_dir / "status.json.tmp"
         tmp.write_text(json.dumps(status, indent=2), "utf-8")
-        tmp.replace(self.run_dir / "status.json")
+        try:
+            tmp.replace(self.run_dir / "status.json")
+        except PermissionError:
+            pass  # Windows: a reader (dashboard) holds the file; the next write wins
 
     def summary(self) -> str:
         m = compute(self.portfolio.trades, self.portfolio.daily_realized, self.portfolio.capital)

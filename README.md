@@ -19,6 +19,7 @@ An AI-assisted, risk-first research, backtesting, paper-trading and (later) live
 | 10 | [docs/10-ai-brain-and-options.md](docs/10-ai-brain-and-options.md) | **AI brain (7-agent Claude debate) + options engine** |
 | 11 | [docs/11-smart-pipeline-free.md](docs/11-smart-pipeline-free.md) | **Free intelligence: pipeline speeds, regime detector, daily trend, 10-year results** |
 | 12 | [docs/12-options-80pct-research.md](docs/12-options-80pct-research.md) | **80% win-rate research: option scalps fail; VRP iron condor + live planner** |
+| 13 | [docs/13-fast-10k-challenge.md](docs/13-fast-10k-challenge.md) | **Rs 10k fast option challenge: expectations + `kq fast` paper trader + today's runbook** |
 | 08 | [docs/08-log-and-runbook.md](docs/08-log-and-runbook.md) | What was done each day + the daily paper-trading runbook |
 
 ## Core principles
@@ -33,7 +34,7 @@ An AI-assisted, risk-first research, backtesting, paper-trading and (later) live
 
 ```powershell
 uv sync
-uv run pytest                                   # 83 tests
+uv run pytest                                   # 90 tests
 uv run kq costs --price 26000                   # cost of 1 NIFTY futures round trip
 uv run kq backtest --baselines 100              # ORB on synthetic data vs random entries
 uv run kq paper --replay data/synthetic_nifty_1m.csv

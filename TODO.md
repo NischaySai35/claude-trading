@@ -42,9 +42,9 @@ How to run everything: [docs/06-getting-started.md](docs/06-getting-started.md)
 - [x] Kite Connect app + `.env` + `kq login` + `kq doctor` (all checks passed 2026-11-22)
 - [x] Futures rollover (skip contracts within 3 days of expiry)
 - [x] Real-data backtests: ORB and MA-cross FAIL on 2y NIFTY (docs/07 §7); paper replay matches backtest
-- [ ] **First live-market paper session: Mon 2026-11-23** (runbook: docs/08)
+- [x] **First live-market paper session: Mon 2026-11-23** (brain +Rs 2,254 live; full-day replay negative; docs/14)
 - [ ] Telegram alerts
-- [ ] Reconnect/stale-feed handling test under real disconnects
+- [x] Reconnect/stale-feed handling test under real disconnects (real outage 13:45-13:55 on 23 Nov: all feeds auto-reconnected)
 - [ ] LLM shadow logging (news/macro); logged only, never applied
 
 ## Plan v2 (docs/09): control panel + win-rate route
@@ -87,8 +87,28 @@ How to run everything: [docs/06-getting-started.md](docs/06-getting-started.md)
 - [ ] Paper-trade VRP condors weekly (first window Thu 26 / Fri 27 Nov, 14:30-15:25); target 12+ weeks
 - [ ] Auto-schedule condor planning in the paper session; record option chain snapshots every 5 min
 
+## Rs 10k fast challenge (docs/13)
+- [x] Affordability check: Rs 10k only fits expiry-day options
+- [x] 2y study of the exact rules: best 61% win rate, -Rs 116/trade
+- [x] `kq fast` live PAPER trader (index + 42 options), min premium, cost-covering target, guards; 7 tests
+- [ ] Run `kq fast` in paper for 20+ trading days; compare with the study
+
 ## Phase 4+ (after the paper gates pass)
 - [ ] Feature engine, triple-barrier labels, LightGBM meta-labeller, regime gate
 - [ ] Kite live order adapter (LIMIT/market_protection, tag, resting SL-limit/GTT ≤ 2 s) + watchdog runner
 - [ ] Mumbai static-IP VPS deployment
 - [ ] Live Stage A (₹25k cash equity, plumbing) → Stage B (1 lot)
+
+## Options brain + lab + data lake (docs/14, docs/15), 2026-11-23
+- [x] `kq smart`: 16-signal adaptive brain, gates H1/H4/H6/H7, opening guard, whipsaw gate, index stop, profit lock, day lock
+- [x] Restart-safe: trades, cooldown and day peak restored; lock-safe status writes
+- [x] Brain lab: 4 personas on one websocket (`kq lab`); real-option replay (`kq lab-replay`); model-priced many-day ranking (`kq lab-synth`)
+- [x] Full-market recorder (`kq record`): 159 instruments with depth + OI
+- [x] Data lake (`kq download`): Kite minute 2015+, futures, options, daily all NSE; NSE bhavcopies + participant OI 2015+; 42 global series
+- [x] Pre-open context: FII positioning + global cues (no look-ahead, staleness guards)
+- [ ] 470-day lab-synth ranking (running 23 Nov evening) -> pick settings by Rs/trade and drawdown, not by one day
+- [ ] Fit signal weights with walk-forward ML on lake data + logged decisions (`runs/*/decisions-*.jsonl`)
+- [ ] Debit spreads (cut theta) and a regime switch (trend day: buy options; range day: spreads/stand aside)
+- [ ] Order-book imbalance signal (depth now recorded); open positions surviving restarts; Telegram alerts; holiday calendar
+- [ ] Futures paper session: restore open positions after restart (lost a +Rs 1,670 short on 23 Nov)
+- [ ] Event calendar (RBI, budget, results, expiry) as a gate

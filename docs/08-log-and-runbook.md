@@ -43,6 +43,12 @@
 - Built the live `kq condor` planner and paper ledger. First live plan: TRADE (ratio 1.32), credit ₹1,918, max loss ₹17,582/lot.
 - 83 tests.
 
+### 2026-11-23 (Mon, ~01:00): Rs 10k fast challenge (docs/13)
+- Rs 10k only fits expiry-day options. The 2y study of the exact rules: best 61% win rate, -Rs 116/trade.
+- Built the `kq fast` PAPER trader; live connection verified (43 instruments).
+- Tests caught two flaws: lottery strikes, and a TARGET exit that lost money after charges. Both fixed. Gap risk on 0DTE documented.
+- 90 tests.
+
 ### Next session: 2026-11-23 (Mon), first live paper session
 - **Expiry day:** the Nov contract expires today. We trade **DEC** (rollover rule), but index volatility may be unusual.
 - **This is a systems test, not a profit test.** ORB already failed the research gate.
