@@ -119,3 +119,30 @@ Every year from 2021 on, pick the setting with the best P&L **on the earlier yea
 - Stops sell at the worst moment and give up recoveries.
 - The 3× stop is the only robust alternative. It roughly halves profit and barely lowers the Rs 10k risk.
 - The capital is what fixes the risk, not the stop.
+
+## Choosing the side: trend vs fixed vs ML (research/sell_side_ml.py)
+For each entry day we have **both** real outcomes (the put spread and the call spread), so every side rule is scored exactly.
+
+**Fixed sides:**
+
+| Rule | Total | 2019–22 | 2023–26 |
+|---|---|---|---|
+| **20-day trend** | **+54.4k** | **+22.9k** | **+31.6k** |
+| condor (both sides) | +40.2k | +9.0k | +31.2k |
+| always put spread | +31.0k | +13.5k | +17.5k |
+| always call spread | +9.3k | −4.5k | +13.8k |
+
+**Walk-forward ML** (retrained each January on earlier years only; 17 daily NIFTY/VIX features; target = next-day direction):
+
+| Rule | Total | 2019–22 | 2023–26 |
+|---|---|---|---|
+| logistic | +45.4k | +6.7k | +38.7k |
+| LightGBM | +42.0k | +28.2k | +13.8k |
+| trade only when confident | +17.7k to +22.2k | | |
+| trend + ML must agree | +34.4k to +43.8k | | |
+
+**Next-day direction hit rate:** trend 52.4%, logistic 51.1%, LightGBM 50.6%. Tomorrow's direction is essentially unpredictable from daily data.
+
+**Verdict: keep the 20-day trend.**
+- It isn't a direction forecast. It puts the short strike on the side the market is drifting away from, where big moves are less likely.
+- ML adds nothing here, and filters only cut good trades.
