@@ -238,3 +238,13 @@ def test_pro_gate_blocks_trades_against_the_bias(tmp_path: Path) -> None:
     t.lows.extend([99.0] * 5)
     assert any("Pro-positioning" in w for w in t._blocked(100.0, now, -0.9))
     assert not any("Pro-positioning" in w for w in t._blocked(100.0, now, 0.9))
+
+
+def test_daily_cap_and_profit_floor_scale_with_capital(tmp_path: Path) -> None:
+    t = make(tmp_path, capital=10_000.0, daily_loss_pct=0.025, day_aim_pct=0.05,
+             day_floor_pct=0.04, day_lock_frac=0.6)
+    assert t._day_floor() == -250.0  # nothing earned yet: the hard loss cap
+    t.peak_day = 600.0  # reached the 5% aim: lock max(4% = 400, 60% of 600 = 360)
+    assert t._day_floor() == 400.0
+    big = make(tmp_path, capital=40_000.0, daily_loss_pct=0.025, day_aim_pct=0.05)
+    assert big._day_floor() == -1000.0 and big._lock_from() == 2000.0

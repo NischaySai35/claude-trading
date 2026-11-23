@@ -30,8 +30,12 @@ from kitequant.costs import CostModel
 from kitequant.options.chain import OptionQuote
 from kitequant.smartopt import BANK_TOKEN, SmartConfig, SmartOptionsTrader
 
+# 24 Nov user rules (% of capital, scale with the budget): HARD daily loss cap 2.5% (Rs 250 on
+# 10k), day aim 5% (Rs 500) then lock max(4%, 60% of the peak). Model replay 2015-26 says the
+# tight cap costs profit (docs/20); kept because the user made it compulsory. Paper will judge.
 BASE = SmartConfig(
-    capital=10_000.0, risk_pct=0.25, max_trades=999, max_hold_min=30, daily_loss_pct=0.35
+    capital=10_000.0, risk_pct=0.25, max_trades=999, max_hold_min=30, daily_loss_pct=0.025,
+    day_aim_pct=0.05, day_floor_pct=0.04, day_lock_frac=0.6,
 )
 
 PERSONAS: dict[str, SmartConfig] = {

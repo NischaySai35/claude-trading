@@ -759,7 +759,9 @@ def cmd_pro_signal(a: argparse.Namespace) -> int:
         print(f"NO TRADE ({s.reason})")
     else:
         print(f"{s.action} at the next trading day's 09:20 ({s.reason}).")
-        print("  Option: ~10 trading days to expiry, premium ~Rs 60, 1 lot. Hold 5 days, no stop. PAPER.")
+        lots = 2 if abs(s.pro_z) >= 1.65 else 1  # very strong: +1,767/trade vs +1,315 (docs/20)
+        print(f"  Option: ~10 trading days to expiry, premium ~Rs 60, {lots} lot(s)"
+              f"{' (VERY STRONG signal)' if lots == 2 else ''}. Hold 5 days, no stop. PAPER.")
     return 0
 
 

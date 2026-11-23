@@ -126,6 +126,11 @@ class SmartConfig(FastConfig):
     # trading days), only trade in its direction. 2015-26 replay: either-side scalping
     # -23.5k/yr, against the bias -22.8k/yr, with the bias +0.9k to +4.4k/yr.
     pro_gate: bool = True
+    # 24 Nov user rules, as % of capital so they scale with the budget: the day profit lock arms
+    # at day_aim_pct (5%) and then protects max(day_floor_pct, day_lock_frac x peak); every
+    # trade's risk is capped to what is LEFT before the daily loss cap (daily_loss_pct).
+    day_aim_pct: float = 0.0  # 0 = use the absolute day_lock_from
+    day_floor_pct: float = 0.04
     score_mode: str = "factors"  # "ml": score = P(up) - P(down) from the walk-forward model
 
 
@@ -423,6 +428,19 @@ class SmartOptionsTrader(FastOptionsTrader):
                 why.append(f"only {agree} signals agree (needs {cfg.min_agree})")
         return why
 
+    def _lock_from(self) -> float:
+        cfg = self.cfg
+        return cfg.capital * cfg.day_aim_pct if cfg.day_aim_pct else cfg.day_lock_from
+
+    def _day_floor(self) -> float:
+        """The day P&L the brain must never go below: -daily loss cap, or once the day has
+        reached the aim, the locked profit floor."""
+        cfg = self.cfg
+        if self.peak_day >= self._lock_from():
+            keep = cfg.day_lock_frac * self.peak_day
+            return max(keep, cfg.capital * cfg.day_floor_pct) if cfg.day_aim_pct else keep
+        return -cfg.capital * cfg.daily_loss_pct
+
     _last_f: dict[str, float] | None = None
     _armed: tuple[int, int] | None = None
 
@@ -662,7 +680,15 @@ class SmartOptionsTrader(FastOptionsTrader):
             cost = cost + self._leg(Side.SELL, sp, now)  # both entry legs
             charges = 2 * cost + 4 * cfg.spread_pts * self.lot
             px, width = px - sp, abs(k2 - k)
-        cap = cfg.capital * cfg.risk_pct
+        cap = min(cfg.capital * cfg.risk_pct, self.day_net - self._day_floor())
+        if cap <= charges:
+            self._note(
+                now,
+                f"signal {'CALL' if call else 'PUT'} skipped: only Rs {max(cap, 0):,.0f} left "
+                f"before the daily limit (Rs {self._day_floor():,.0f}), less than the costs",
+            )
+            self.last_exit = now
+            return
 
         def loss_prem(x: float) -> float:
             return max(d * x - 0.5 * gm * x * x, 0.3 * d * x)
@@ -1011,8 +1037,8 @@ class SmartOptionsTrader(FastOptionsTrader):
             cfg = self.cfg
             if (
                 not self.halted
-                and self.peak_day >= cfg.day_lock_from
-                and self.day_net <= cfg.day_lock_frac * self.peak_day
+                and self.peak_day >= self._lock_from()
+                and self.day_net <= self._day_floor()
             ):
                 self.halted = True
                 self._note(
@@ -1043,7 +1069,7 @@ class SmartOptionsTrader(FastOptionsTrader):
         if cfg.rearm_day_lock:  # user decision 2026-11-23 11:15: keep trading, lock from here
             self.peak_day = self.day_net
             self._note(now, f"day profit lock re-armed from Rs {self.day_net:,.0f}")
-        if self.peak_day >= cfg.day_lock_from and self.day_net <= cfg.day_lock_frac * self.peak_day:
+        if self.peak_day >= self._lock_from() and self.day_net <= self._day_floor():
             self.halted = True
             self._note(
                 now,
