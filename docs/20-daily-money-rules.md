@@ -49,3 +49,16 @@ Far-OTM puts are model-optimistic (skew), but calls at premium 12 are still +12.
 - Cheap tickets lose intraday: they need a big move within hours.
 - On the 5-day swing they are positive but small.
 - Under a 2.5% daily cap the swing is the only positive structure, and it scales with capital (Rs 40k → premium ~12).
+
+## MAX-30: "30% every day at any cost" (research/max30.py)
+**Rules:** whole account into one Pro-direction option each bias day, exit at +30% of the account or 15:15, no stop, compounding. A fresh Rs 10k account starts every month, 2015–2026 (143 accounts).
+
+| Vehicle | Days hitting +30% | Accounts blown (< Rs 2k) | Median time to blow-up | Mean day |
+|---|---|---|---|---|
+| 0-DTE ATM | **53%** | **100%** | 8 days | −18% (median +32%) |
+| 4-DTE ATM | 32% | 98% | 50 days | −2.3% |
+| 0-DTE cheap (~15) | 52% | 100% | 5 days | −25.6% |
+
+**+30% days are common. But the other days lose 60–100%, so the account is gone within weeks.**
+- Example: +30%, +30%, −90% turns Rs 10k into Rs 1.7k.
+- Real 0-DTE premiums are richer than this model, so reality is worse.
