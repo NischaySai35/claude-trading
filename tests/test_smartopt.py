@@ -18,7 +18,9 @@ def sym(k: float, call: bool) -> str:
 
 
 def make(tmp: Path, **kw: object) -> SmartOptionsTrader:
-    cfg = SmartConfig(**{"capital": 10_000, "risk_pct": 0.25, "max_trades": 5, "threshold": 0.40, **kw})  # type: ignore[arg-type]
+    cfg = SmartConfig(
+        **{"capital": 10_000, "risk_pct": 0.25, "max_trades": 5, "threshold": 0.40, **kw}
+    )  # type: ignore[arg-type]
     return SmartOptionsTrader(cfg, todays_costs(), 65, sym, log_dir=tmp, expiry=DAY)  # type: ignore[arg-type]
 
 
@@ -188,3 +190,37 @@ def test_fii_ratio_parse() -> None:
         "FII,30000,70000,1\n"
     )
     assert abs(_fii_ratio(txt) - 0.3) < 1e-9
+
+
+def test_debit_spread_entry_and_bounded_loss(tmp_path: Path) -> None:
+    t = make(tmp_path, vehicle="spread", spread_steps=3)
+    path = [25750.0 + (i % 3) for i in range(15)] + [25752 + 3 * i for i in range(1, 40)]
+    path += [path[-1] - 15 * i for i in range(1, 15)]
+    feed(t, path)
+    buys = [e for e in t.events if " BUY " in f" {e}"]
+    assert buys and "/ SELL" in buys[0], t.events[-4:]
+    assert t.trades and "/" in t.trades[0].symbol
+    for x in t.trades:
+        assert x.net >= -2500 - 1e-6
+        assert x.entry > 0 and x.exit < 150  # a 150-pt spread is worth at most 150
+
+
+def test_fii_ratio_handles_thousands_separators() -> None:
+    from kitequant.context_daily import _fii_ratio
+
+    txt = 'Client Type,Future Index Long,Future Index Short\nFII,"80,776.00","19,224.00"\n'
+    assert abs(_fii_ratio(txt) - 0.80776) < 1e-6
+    assert _fii_ratio("Client Type,Future Index Long,Future Index Short\nFII,x,y\n") is None
+
+
+def test_credit_spread_profits_from_decay_and_caps_loss(tmp_path: Path) -> None:
+    t = make(tmp_path, vehicle="credit", spread_steps=2, max_hold_min=330, risk_pct=0.35)
+    up = [25750.0 + (i % 3) for i in range(15)] + [25752 + 3 * i for i in range(1, 40)]
+    flat = [up[-1] + (i % 4) for i in range(120)]  # trend then drift: decay should pay
+    feed(t, up + flat)
+    sells = [e for e in t.events if e[9:].startswith("SELL ")]
+    assert sells and "PE" in sells[0], t.events[-4:]  # bullish -> sold a put spread
+    assert t.trades or t.pos is not None
+    for x in t.trades:
+        assert x.net >= -(10_000 * 0.35) - 1e-6
+    assert any(x.net > 0 for x in t.trades), [(x.reason, x.net) for x in t.trades]

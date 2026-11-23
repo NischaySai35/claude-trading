@@ -29,8 +29,11 @@ def _fii_ratio(text: str) -> float | None:
     if not head or not fii:
         return None
     col = {h.strip(): i for i, h in enumerate(head)}
-    lo = float(fii[col["Future Index Long"]])
-    sh = float(fii[col["Future Index Short"]])
+    try:  # some NSE files write "80,776.00"
+        lo = float(fii[col["Future Index Long"]].replace(",", "").strip())
+        sh = float(fii[col["Future Index Short"]].replace(",", "").strip())
+    except (KeyError, ValueError, IndexError):
+        return None
     return lo / (lo + sh) if lo + sh else None
 
 

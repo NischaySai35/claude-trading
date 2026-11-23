@@ -112,3 +112,12 @@ How to run everything: [docs/06-getting-started.md](docs/06-getting-started.md)
 - [ ] Order-book imbalance signal (depth now recorded); open positions surviving restarts; Telegram alerts; holiday calendar
 - [ ] Futures paper session: restore open positions after restart (lost a +Rs 1,670 short on 23 Nov)
 - [ ] Event calendar (RBI, budget, results, expiry) as a gate
+
+## Evening 2026-11-23: vehicle + ML + real-premium research (docs/15, 16, 17)
+- [x] Debit spreads (worse: double costs), next-week singles (least-bad buyer), credit spreads with model prices (inconclusive: model underprices 0DTE)
+- [x] ML v2 (breadth, sectors, PCR, FII, global): IC 0.043 -> 0.051; 30-min horizon best (60/120 min worse)
+- [x] Ablation: hand-weighted FII/global factors hurt the rule brain (-26k) -> off by default
+- [x] Real-premium backtest from NSE bhavcopies (6.2M option closes): trend credit spread + VRP, 1 DTE positive in BOTH halves
+- [x] `kq sell-weekly` paper planner + ledger (tests)
+- [ ] Paper-trade sell-weekly for 12+ entries; NSE holiday calendar for the entry-day rule
+- [ ] Repair the two 502 gaps in the minute lake; per-instrument data-quality report

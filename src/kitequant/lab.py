@@ -67,6 +67,14 @@ PERSONAS: dict[str, SmartConfig] = {
         late_extra=0.05,
         core_agree=False,
     ),
+    "seller": replace(  # sells a protected spread in the brain's direction (theta works for us)
+        BASE,
+        name="seller",
+        vehicle="credit",
+        spread_steps=2,
+        max_hold_min=330,
+        risk_pct=0.35,
+    ),
     "contrarian": replace(
         BASE,
         name="contrarian",
@@ -145,7 +153,7 @@ def run_lab_live(
     ctx = refresh_live(today)
     print(f"[lab] pre-open context: {ctx}")
     for t in traders:
-        t.daily_ctx = ctx
+        t.daily_ctx = ctx if t.cfg.daily_ctx_on else {}
     traders[0].poll(kite, sym_map, now_ist())
     for t in traders[1:]:
         t.chain, t.vix, t.vix_open = traders[0].chain, traders[0].vix, traders[0].vix_open

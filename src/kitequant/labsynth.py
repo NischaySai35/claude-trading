@@ -67,9 +67,9 @@ def load_minutes(name: str) -> dict[date, list[tuple[datetime, float, float, flo
     return out
 
 
-def _t(ts: datetime) -> float:
+def _t(ts: datetime, dte: float = 0.0) -> float:
     end = ts.replace(hour=15, minute=30, second=0, microsecond=0)
-    return max((end - ts).total_seconds(), 60.0) / (365 * 24 * 3600)
+    return (max((end - ts).total_seconds(), 60.0) + dte * 86400) / (365 * 24 * 3600)
 
 
 def synth_day(
@@ -81,6 +81,7 @@ def synth_day(
     costs: CostModel,
     lot: int = 65,
     out_root: Path | None = None,
+    dte: float = 0.0,
 ) -> SmartOptionsTrader:
     from kitequant.context_daily import daily_context
 
@@ -89,9 +90,14 @@ def synth_day(
     sym = {(k, c): f"SYN{int(k)}{'CE' if c else 'PE'}" for k in strikes for c in (True, False)}
     log_dir = (out_root or Path("runs") / "lab-synth" / "tmp") / f"{day}" / cfg.name
     t = SmartOptionsTrader(
-        cfg, costs, lot, lambda k, c: sym.get((k, c)), log_dir=log_dir, expiry=day
+        cfg,
+        costs,
+        lot,
+        lambda k, c: sym.get((k, c)),
+        log_dir=log_dir,
+        expiry=day + timedelta(days=round(dte)),
     )
-    t.daily_ctx = daily_context(day)
+    t.daily_ctx = daily_context(day) if cfg.daily_ctx_on else {}
     if cfg.score_mode == "ml" and ML_SCORES:
         t.ext_score = ML_SCORES.get(day, {})
     vmin = {r[0]: r[4] for r in vix}
@@ -111,7 +117,7 @@ def synth_day(
             bpath = [b[1], b[3], b[2], b[4]] if b else None
             for j, spot in enumerate(path):
                 now = ts + timedelta(seconds=12 * (j + 1))
-                tt = _t(now)
+                tt = _t(now, dte)
                 near = [k for k in strikes if abs(k - spot) <= 400]
                 for k in near:
                     vol = skew_iv(iv, spot, k, tt)
@@ -132,6 +138,7 @@ def run_synth(
     start: date,
     end: date,
     out_csv: Path = Path("runs") / "lab-synth" / "results.csv",
+    dte: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     idx_all = load_minutes("NIFTY_50")
     vix_all = load_minutes("INDIA_VIX")
@@ -144,7 +151,13 @@ def run_synth(
         for n, day in enumerate(days, 1):
             for name, cfg in personas.items():
                 tr = synth_day(
-                    day, idx_all[day], vix_all.get(day, []), bank_all.get(day, []), cfg, costs
+                    day,
+                    idx_all[day],
+                    vix_all.get(day, []),
+                    bank_all.get(day, []),
+                    cfg,
+                    costs,
+                    dte=(dte or {}).get(name, 0.0),
                 )
                 w = sum(1 for x in tr.trades if x.net > 0)
                 rows.append(

@@ -738,9 +738,43 @@ def cmd_ml_train(a: argparse.Namespace) -> int:
 
     from kitequant.ml.alpha import evaluate, walk_forward
 
-    oos, imp = walk_forward(_date.fromisoformat(a.start), a.horizon, a.k, a.tag)
+    oos, imp = walk_forward(_date.fromisoformat(a.start), a.horizon, a.k, a.tag, a.version)
     print(evaluate(oos))
     print("top features:\n" + imp.head(15).to_string())
+    return 0
+
+
+def cmd_sell_weekly(a: argparse.Namespace) -> int:
+    """Plan / paper-record / settle the weekly trend credit spread on the LIVE chain."""
+    from kitequant.brokers.kite import client, fetch_history, resolve
+    from kitequant.options.chain import fetch_chain
+    from kitequant.options.condor import ledger_add, ledger_settle, realised_vol
+    from kitequant.options.weekly import LEDGER, format_plan, plan_trend_spread
+
+    kite = client()
+    now = now_ist()
+    idx = resolve(kite, "NIFTY-FUT", index_proxy=True)
+    daily = fetch_history(kite, idx, now.date() - timedelta(days=60), now.date(), "day")
+    if a.settle:
+        rows = ledger_settle({str(b.ts.date()): b.close for b in daily}, LEDGER, 100.0)
+        done = [r for r in rows if r["status"] == "SETTLED"]
+        total = sum(float(r["net_rs"]) for r in done)
+        wins = sum(1 for r in done if float(r["net_rs"]) > 0)
+        print(
+            f"paper weekly spreads: {len(rows)} total, {len(done)} settled, {wins} wins, "
+            f"net Rs {total:,.0f}"
+        )
+        return 0
+    closes = [b.close for b in daily]
+    spot = float(kite.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
+    vix = kite.quote(["NSE:INDIA VIX"])["NSE:INDIA VIX"]["last_price"] / 100
+    chain = fetch_chain(kite, "NIFTY", strikes_each_side=25, fwd=spot)
+    lot = load_market_rules().instrument("NIFTY-FUT").lot_size
+    plan = plan_trend_spread(chain, spot, vix, realised_vol(closes), closes[-21:], now, lot)
+    print("PAPER ONLY. " + format_plan(plan))
+    if a.paper and plan.decision == "TRADE":
+        ledger_add(plan, now, LEDGER)
+        print(f"recorded in {LEDGER}")
     return 0
 
 
@@ -1014,11 +1048,18 @@ def main(argv: list[str] | None = None) -> int:
     ls_.add_argument("--end", default="2026-11-20")
     ls_.add_argument("--personas", nargs="*")
     ls_.set_defaults(fn=cmd_lab_synth)
+    sw = sub.add_parser(
+        "sell-weekly", help="PAPER weekly trend credit spread (real-premium tested)"
+    )
+    sw.add_argument("--paper", action="store_true", help="record a TRADE in the paper ledger")
+    sw.add_argument("--settle", action="store_true", help="settle expired paper spreads")
+    sw.set_defaults(fn=cmd_sell_weekly)
     mt = sub.add_parser("ml-train", help="Qlib-style LightGBM direction model, purged walk-forward")
     mt.add_argument("--start", default="2019-01-01", help="first out-of-sample month")
     mt.add_argument("--horizon", type=int, default=30, help="label horizon, minutes")
     mt.add_argument("--k", type=float, default=1.0, help="barrier width in sigma")
     mt.add_argument("--tag", default="h30")
+    mt.add_argument("--version", type=int, default=1, help="1 base, 2 + breadth/sectors/daily")
     mt.set_defaults(fn=cmd_ml_train)
 
     dr = sub.add_parser("doctor", help="read-only pre-flight check of the Kite pipeline")

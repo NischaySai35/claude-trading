@@ -112,6 +112,16 @@ class SmartConfig(FastConfig):
     room_check: bool = True  # H6: skip if an OI wall / key level blocks the planned move
     room_frac: float = 0.6  # ...when the room to it is below this share of the aim
     core_agree: bool = True  # H7: at least one of orb / trend / session must agree
+    vehicle: str = "single"  # "spread": buy the chosen strike, sell one spread_steps further OTM
+    spread_steps: int = 3  # short leg distance in strikes (3 x 50 = 150 NIFTY pts)
+    # "credit": SELL a protected spread in the predicted direction (bullish -> sell a put
+    # spread). Time decay works FOR us; max loss = width - credit. (2026-11-23 pivot.)
+    credit_delta: float = 0.35  # |delta| of the sold leg
+    credit_take: float = 0.7  # take profit after keeping this share of the credit
+    min_credit: float = 5.0  # points
+    credit_stop: str = "strike"  # "strike": exit only if NIFTY breaches the sold strike
+    # (sellers need room + time); "atr": the buyer-style tight ATR stop (failed: -292/trade)
+    daily_ctx_on: bool = False  # 23 Nov: hand-weighted FII/global cost -26k (ML uses them)
     score_mode: str = "factors"  # "ml": score = P(up) - P(down) from the walk-forward model
 
 
@@ -128,6 +138,10 @@ class SmartPos(OpenPos):
     why: str = ""
     peak_bid: float = 0.0
     best_index: float = 0.0
+    short_symbol: str = ""  # debit spread: the sold, further-OTM leg
+    wing_symbol: str = ""  # credit spread: the bought protective wing (symbol = sold leg)
+    credit: bool = False
+    width: float = 0.0  # spread width in points (max value of the spread)
 
 
 def _clip(x: float, lo: float = -1.0, hi: float = 1.0) -> float:
@@ -583,6 +597,9 @@ class SmartOptionsTrader(FastOptionsTrader):
         w: dict[str, float],
         score: float,
     ) -> None:
+        if self.cfg.vehicle == "credit":
+            self._enter_credit(call, spot, now, f, w, score)
+            return
         cfg = self.cfg
         t = years_to_expiry(self.expiry or now.date(), now)
         atm = round(spot / cfg.step) * cfg.step
@@ -597,7 +614,17 @@ class SmartOptionsTrader(FastOptionsTrader):
             if q.bid and q.ask and (q.ask - q.bid) / ((q.ask + q.bid) / 2) > cfg.max_spread_pct:
                 continue
             px = self._buy_px(q)
-            if px * self.lot > cfg.capital * 0.95 or px < cfg.min_premium:
+            eff = px
+            if cfg.vehicle == "spread":
+                q2 = self.quotes.get(
+                    self.option_symbol(k + sgn * cfg.spread_steps * cfg.step, call) or ""
+                )
+                if q2 is None or (now - q2.ts).total_seconds() > 120:
+                    continue
+                eff = px - self._sell_px(q2)
+                if eff <= 0.5:
+                    continue
+            if eff * self.lot > cfg.capital * 0.95 or px < cfg.min_premium:
                 continue
             mid = self._mid(sym) or px
             iv = implied_vol(mid, spot, k, t, RISK_FREE, call) or 0.15
@@ -615,6 +642,18 @@ class SmartOptionsTrader(FastOptionsTrader):
         d, gm = abs(g.delta), g.gamma
         cost = self._leg(Side.BUY, px, now)
         charges = 2 * cost + 2 * cfg.spread_pts * self.lot
+        short_sym, width = "", 0.0
+        if cfg.vehicle == "spread":
+            k2 = k + sgn * cfg.spread_steps * cfg.step
+            short_sym = self.option_symbol(k2, call) or ""
+            q2 = self.quotes[short_sym]
+            sp = self._sell_px(q2)
+            iv2 = implied_vol(self._mid(short_sym) or sp, spot, k2, t, RISK_FREE, call) or iv
+            g2 = black76(spot, k2, t, iv2, RISK_FREE, call)
+            d, gm = abs(g.delta) - abs(g2.delta), g.gamma - g2.gamma
+            cost = cost + self._leg(Side.SELL, sp, now)  # both entry legs
+            charges = 2 * cost + 4 * cfg.spread_pts * self.lot
+            px, width = px - sp, abs(k2 - k)
         cap = cfg.capital * cfg.risk_pct
 
         def loss_prem(x: float) -> float:
@@ -651,6 +690,12 @@ class SmartOptionsTrader(FastOptionsTrader):
                 self.last_exit = now
                 return
         target = max(px + d * m + 0.5 * gm * m * m, px + 1.2 * lp, breakeven)
+        if width:
+            target = min(target, 0.9 * width)  # a spread is worth at most its width
+            if target <= breakeven:
+                self._note(now, "signal skipped: spread cannot pay its costs")
+                self.last_exit = now
+                return
         hard = max(px - (cap - 2 * cost) / self.lot, 0.05)
         top = sorted(f, key=lambda kk: -abs(w[kk] * f[kk]))[:3]
         why = ", ".join(f"{kk} {f[kk]:+.2f}" for kk in top)
@@ -674,10 +719,13 @@ class SmartOptionsTrader(FastOptionsTrader):
             why=why,
             peak_bid=px,
             best_index=spot,
+            short_symbol=short_sym,
+            width=width,
         )
+        legs = f" / SELL {short_sym}" if short_sym else ""
         self._note(
             now,
-            f"BUY {sym} @ {px:.2f} x{self.lot} (Rs {px * self.lot:,.0f}) target {target:.2f} "
+            f"BUY {sym}{legs} @ {px:.2f} x{self.lot} (Rs {px * self.lot:,.0f}) target {target:.2f} "
             f"stop {px - lp:.2f} | NIFTY {spot:,.1f} broke range {self.orb_lo:,.1f}-"
             f"{self.orb_hi:,.1f} | SMART score {score:+.2f} [{why}] delta {g.delta:+.2f} "
             f"IV {iv:.0%} index stop {spot - sgn * x:,.1f} ({x:.0f} pts) aim {m:.0f} pts "
@@ -689,8 +737,7 @@ class SmartOptionsTrader(FastOptionsTrader):
         if not isinstance(p, SmartPos):
             super()._manage(now)
             return
-        q = self.quotes.get(p.symbol)
-        bid = self._sell_px(q) if q else None
+        bid = self._value(p)
         sgn = 1 if p.call else -1
         if bid is not None and bid <= p.hard_stop:
             self._close(now, "HARD_STOP")
@@ -707,17 +754,21 @@ class SmartOptionsTrader(FastOptionsTrader):
             p.best_index = (
                 max(p.best_index, self.last_index) if p.call else min(p.best_index, self.last_index)
             )
+        roomy = p.credit and self.cfg.credit_stop == "strike"  # sellers keep their room
         if bid is not None and not p.trailed and bid >= p.entry + p.loss_prem:
-            p.index_stop, p.trailed = p.index_entry, True
+            p.trailed = True
+            if not roomy:
+                p.index_stop = p.index_entry
             self._note(
                 now,
                 f"{p.symbol} reached +1R: profit lock on (keeps >= {1 - self.cfg.lock_frac:.0%} "
-                "of peak), stop trails 1 ATR behind the best NIFTY price",
+                "of peak)" + ("" if roomy else ", stop trails 1 ATR behind the best NIFTY price"),
             )
         if p.trailed:
-            trail = p.best_index - sgn * self.atr5
-            if sgn * (trail - p.index_stop) > 0:
-                p.index_stop = trail  # only ever tightens
+            if not roomy:
+                trail = p.best_index - sgn * self.atr5
+                if sgn * (trail - p.index_stop) > 0:
+                    p.index_stop = trail  # only ever tightens
             lock = p.entry + (1 - self.cfg.lock_frac) * (p.peak_bid - p.entry)
             if bid is not None and bid <= lock:
                 self._close(now, "LOCK")
@@ -735,9 +786,217 @@ class SmartOptionsTrader(FastOptionsTrader):
         elif now.time() >= self.cfg.flat_at:
             self._close(now, "FLAT")
 
+    def _enter_credit(
+        self,
+        bull: bool,
+        spot: float,
+        now: datetime,
+        f: dict[str, float],
+        w: dict[str, float],
+        score: float,
+    ) -> None:
+        """Sell a protected spread in the predicted direction. Value units: entry = credit,
+        value = 2*credit - cost_to_close, so value rises as the trade makes money."""
+        cfg = self.cfg
+        t = years_to_expiry(self.expiry or now.date(), now)
+        atm = round(spot / cfg.step) * cfg.step
+        opt_call = not bull  # bullish -> sell puts below; bearish -> sell calls above
+        out = -1 if bull else 1  # OTM direction of the sold leg
+        best: tuple[Any, ...] | None = None
+        for n in range(0, cfg.max_otm_steps + 4):
+            k = atm + out * n * cfg.step
+            k2 = k + out * cfg.spread_steps * cfg.step
+            s1, s2 = self.option_symbol(k, opt_call), self.option_symbol(k2, opt_call)
+            q1 = self.quotes.get(s1) if s1 else None
+            q2 = self.quotes.get(s2) if s2 else None
+            if q1 is None or q2 is None:
+                continue
+            if (now - q1.ts).total_seconds() > 120 or (now - q2.ts).total_seconds() > 120:
+                continue
+            credit = self._sell_px(q1) - self._buy_px(q2)
+            if credit < cfg.min_credit:
+                continue
+            iv1 = implied_vol(self._mid(s1) or q1.ltp, spot, k, t, RISK_FREE, opt_call) or 0.15
+            g1 = black76(spot, k, t, iv1, RISK_FREE, opt_call)
+            cand = (abs(abs(g1.delta) - cfg.credit_delta), k, k2, s1, s2, credit, g1, iv1)
+            if best is None or cand[0] < best[0]:
+                best = cand
+        if best is None:
+            self._note(now, "credit signal skipped: no liquid spread with enough credit")
+            self.last_exit = now
+            return
+        _, k, k2, s1, s2, credit, g1, iv1 = best
+        q1, q2 = self.quotes[s1], self.quotes[s2]
+        iv2 = implied_vol(self._mid(s2) or q2.ltp, spot, k2, t, RISK_FREE, opt_call) or iv1
+        g2 = black76(spot, k2, t, iv2, RISK_FREE, opt_call)
+        width = abs(k2 - k)
+        d = abs(g1.delta) - abs(g2.delta)
+        gm = abs(g1.gamma - g2.gamma)
+        cost = self._leg(Side.SELL, self._sell_px(q1), now) + self._leg(
+            Side.BUY, self._buy_px(q2), now
+        )
+        charges = 2 * cost + 4 * cfg.spread_pts * self.lot
+        cap = cfg.capital * cfg.risk_pct
+        if (width - credit) * self.lot > cfg.capital * 0.95:
+            self._note(now, "credit signal skipped: margin (max loss) exceeds capital")
+            self.last_exit = now
+            return
+
+        def loss(x: float) -> float:
+            return min(d * x + 0.5 * gm * x * x, width - credit)
+
+        if cfg.credit_stop == "strike":
+            x = abs(spot - k) + 1.0  # stop = NIFTY through the sold strike
+        else:
+            x = cfg.stop_atr * self.atr5
+            for _ in range(20):
+                if loss(x) * self.lot + charges <= cap:
+                    break
+                x *= 0.9
+            if x < cfg.min_stop_atr * self.atr5:
+                self._note(now, "credit signal skipped: stop would sit inside normal noise")
+                self.last_exit = now
+                return
+        target = credit + cfg.credit_take * credit
+        if (target - credit) * self.lot <= charges:
+            self._note(now, "credit signal skipped: credit too small to pay costs")
+            self.last_exit = now
+            return
+        hard = max(credit - (cap - charges) / self.lot, 2 * credit - width)
+        sgn = 1 if bull else -1
+        top = sorted(f, key=lambda kk: -abs(w[kk] * f[kk]))[:3]
+        why = ", ".join(f"{kk} {f[kk]:+.2f}" for kk in top)
+        self.pos = SmartPos(
+            s1,
+            bull,
+            k,
+            self.lot,
+            credit,
+            hard,
+            target,
+            now,
+            cost,
+            index_entry=spot,
+            index_stop=spot - sgn * x,
+            loss_prem=loss(x),
+            hard_stop=hard,
+            delta=round(d * sgn, 3),
+            gamma=round(-gm, 5),
+            iv=round(iv1, 3),
+            why=why,
+            peak_bid=credit,
+            best_index=spot,
+            wing_symbol=s2,
+            width=width,
+            credit=True,
+        )
+        self._note(
+            now,
+            f"SELL {s1} / BUY {s2} credit {credit:.2f} x{self.lot} (max loss Rs "
+            f"{(width - credit) * self.lot:,.0f}) take {target - credit:.2f} | NIFTY {spot:,.1f} "
+            f"| {'BULL' if bull else 'BEAR'} score {score:+.2f} [{why}] index stop "
+            f"{spot - sgn * x:,.1f} ({x:.0f} pts)",
+        )
+
+    def _close_credit(self, now: datetime, reason: str) -> None:
+        from kitequant.fastopt import FastTrade
+
+        p = self.pos
+        assert isinstance(p, SmartPos)
+        q1, q2 = self.quotes.get(p.symbol), self.quotes.get(p.wing_symbol)
+        buy_back = self._buy_px(q1) if q1 else p.width
+        sell_wing = self._sell_px(q2) if q2 else 0.05
+        close_cost = buy_back - sell_wing
+        charges = (
+            p.entry_cost + self._leg(Side.BUY, buy_back, now) + self._leg(Side.SELL, sell_wing, now)
+        )
+        net = round((p.entry - close_cost) * p.qty - charges, 2)
+        self.trades.append(
+            FastTrade(
+                f"-{p.symbol}/+{p.wing_symbol}",
+                "BULL" if p.call else "BEAR",
+                p.strike,
+                p.qty,
+                round(p.entry, 2),
+                round(close_cost, 2),
+                p.opened.isoformat(),
+                now.isoformat(),
+                reason,
+                round(charges, 2),
+                net,
+            )
+        )
+        self.pos = None
+        self._note(
+            now,
+            f"EXIT credit -{p.symbol}/+{p.wing_symbol} buy back {close_cost:.2f} "
+            f"({reason}) net Rs {net:,.0f} | day Rs {self.day_net:,.0f} | trades "
+            f"{len(self.trades)}",
+        )
+        if self.day_net <= -self.cfg.capital * self.cfg.daily_loss_pct:
+            self.halted = True
+            self._note(now, f"DAILY LOSS LIMIT hit (Rs {self.day_net:,.0f}): no more trades today")
+
+    def _value(self, p: SmartPos) -> float | None:
+        if p.credit:
+            q1, q2 = self.quotes.get(p.symbol), self.quotes.get(p.wing_symbol)
+            if q1 is None or q2 is None:
+                return None
+            return 2 * p.entry - (self._buy_px(q1) - self._sell_px(q2))
+        q = self.quotes.get(p.symbol)
+        if q is None:
+            return None
+        if not p.short_symbol:
+            return self._sell_px(q)
+        q2 = self.quotes.get(p.short_symbol)
+        if q2 is None:
+            return None
+        return self._sell_px(q) - self._buy_px(q2)
+
+    def _close_spread(self, now: datetime, reason: str) -> None:
+        from kitequant.fastopt import FastTrade
+
+        p = self.pos
+        assert isinstance(p, SmartPos)
+        q, q2 = self.quotes.get(p.symbol), self.quotes.get(p.short_symbol)
+        lp = self._sell_px(q) if q else 0.05
+        sp = self._buy_px(q2) if q2 else 0.05
+        val = lp - sp
+        charges = p.entry_cost + self._leg(Side.SELL, lp, now) + self._leg(Side.BUY, sp, now)
+        net = round((val - p.entry) * p.qty - charges, 2)
+        self.trades.append(
+            FastTrade(
+                f"{p.symbol}/{p.short_symbol}",
+                "CE" if p.call else "PE",
+                p.strike,
+                p.qty,
+                round(p.entry, 2),
+                round(val, 2),
+                p.opened.isoformat(),
+                now.isoformat(),
+                reason,
+                round(charges, 2),
+                net,
+            )
+        )
+        self.pos = None
+        self._note(
+            now,
+            f"EXIT spread {p.symbol}/{p.short_symbol} @ {val:.2f} ({reason}) net Rs "
+            f"{net:,.0f} | day Rs {self.day_net:,.0f} | trades {len(self.trades)}",
+        )
+        if self.day_net <= -self.cfg.capital * self.cfg.daily_loss_pct:
+            self.halted = True
+            self._note(now, f"DAILY LOSS LIMIT hit (Rs {self.day_net:,.0f}): no more trades today")
+
     def _close(self, now: datetime, reason: str) -> None:
         had = self.pos is not None
-        super()._close(now, reason)
+        if isinstance(self.pos, SmartPos) and self.pos.credit:
+            self._close_credit(now, reason)
+        elif isinstance(self.pos, SmartPos) and self.pos.short_symbol:
+            self._close_spread(now, reason)
+        else:
+            super()._close(now, reason)
         if had:
             self.last_exit = now
             self.peak_day = max(self.peak_day, self.day_net)

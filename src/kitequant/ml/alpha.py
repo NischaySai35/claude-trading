@@ -134,12 +134,21 @@ def triple_barrier(nf: Any, rows: Any, horizon: int = 30, k: float = 1.0) -> Any
 
 
 def walk_forward(
-    start_test: date = date(2019, 1, 1), horizon: int = 30, k: float = 1.0, tag: str = "h30"
+    start_test: date = date(2019, 1, 1),
+    horizon: int = 30,
+    k: float = 1.0,
+    tag: str = "h30",
+    version: int = 1,
 ) -> Any:
     import lightgbm as lgb
     import pandas as pd
 
-    X, nf = build_features()
+    if version == 2:
+        from kitequant.ml.features_v2 import build_features_v2
+
+        X, nf = build_features_v2()
+    else:
+        X, nf = build_features()
     y = triple_barrier(nf, X, horizon, k)
     data = X.join(y)
     data = data[data["label"] >= 0].dropna(subset=["ROC60", "VIX"])

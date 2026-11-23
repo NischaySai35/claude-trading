@@ -155,5 +155,7 @@ Downloads are resumable. Re-run the same command to continue. `uv run kq downloa
 | 09:05 | `uv run kq lab` (terminal 2, all 4 personas, paper) |
 | 09:05 | `uv run streamlit run apps/dashboard.py` → tabs "Rs 10k options brain" / "Brain lab" |
 | evening | `uv run kq lab-replay YYYY-MM-DD` (real-option replay of the day), review journal docs/14 |
+| day before expiry, 15:15–15:25 | `uv run kq sell-weekly --paper` (real-premium-validated trend credit spread, docs/17) |
+| day after expiry | `uv run kq sell-weekly --settle` |
 
 Kite allows 3 websockets. lab + record + (paper futures OR smart) is the maximum.
