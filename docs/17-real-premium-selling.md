@@ -68,3 +68,25 @@ Every intraday option-*buying* test lost after costs (docs/15). The model-priced
 | Rs 50,000 | 0% | 0% | +7.5k | −7.0k | +18.4k |
 
 Capital is a cushion, not a multiplier (1 lot earns ~Rs 7.5k a typical year). **Minimum safe size ≈ Rs 25k**, and only after paper proof. The bootstrap assumes independent trades, but real losses cluster, so the true risk is higher.
+
+## Walk-forward virtual paper trading (72 settings, re-picked every year on past data only)
+Every year from 2021 on, pick the setting with the best P&L **on the earlier years only**, then trade it blind that year.
+
+| Year | Picked (past data only) | Out-of-sample Rs | Default (d1 0.75SD w100 VRP t20) | Grid median |
+|---|---|---|---|---|
+| 2021 | 2 DTE 0.75SD w100 VRP t20 | −3,603 | −2,847 | −3,989 |
+| 2022 | 2 DTE 0.75SD w100 VRP t20 | −6,858 | +13,293 | +2,484 |
+| 2023 | 1 DTE 0.75SD w100 VRP t40 | +13,437 | +7,930 | +4,001 |
+| 2024 | 1 DTE 0.75SD w100 VRP t40 | +18,918 | +22,217 | +5,055 |
+| 2025 | 1 DTE 0.5SD w100 VRP t40 | −15,680 | +37 | −2,318 |
+| 2026 | 1 DTE 0.75SD w100 VRP t20 | +1,372 | +1,372 | +1,420 |
+| **Total** | | **+7,586** | +42,002 (*hindsight*) | +6,653 |
+
+**Lessons:**
+1. **Picking the "best" setting each year overfits.** Honest re-picking earned +7.6k in 6 years, far below the hindsight +42k. Treat the real expected edge as **small: roughly +1k to +7k a year per lot**, not +7.5k a typical year.
+2. **Only two choices are structural:** enter **1 DTE** (median total +20.9k vs −4.6k for 2 DTE) and use a **100-pt wing** (+22.4k vs −2.7k for 50). **All 18 settings with 1 DTE + 100 wing are positive in total** (+21k to +57k over 2019–26).
+3. The VRP filter, trend length and strike distance mostly decide *which years* are good. They are noise-level knobs, so they stay at the defaults and are not re-tuned.
+4. Bad years: 2020–21 and 2025 (the median 1 DTE / 100-wing setting was negative). Expect losing years.
+
+## NSE holidays
+`kq sell-weekly` now skips NSE holidays (`config/nse_holidays.csv`, refreshed from NSE's official list by `options.weekly.refresh_holidays()`). Example: Tue 24 Nov 2026 is a holiday, so that week's expiry moved to Mon 23 Nov. The next entry is **Mon 30 Nov, 15:15–15:25** (expiry Tue 1 Dec).

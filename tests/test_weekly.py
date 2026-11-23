@@ -28,8 +28,8 @@ def test_entry_day_skips_weekend() -> None:
 
 
 def test_uptrend_rich_vol_sells_put_spread_with_defined_risk() -> None:
-    exp = date(2026, 11, 24)
-    now = datetime.combine(date(2026, 11, 23), time(15, 20), tzinfo=IST)
+    exp = date(2026, 12, 1)
+    now = datetime.combine(date(2026, 11, 30), time(15, 20), tzinfo=IST)
     p = plan_trend_spread(
         chain(exp, 25500.0), 25500.0, 0.18, 0.12, [25000.0] + [25500.0] * 20, now, 65
     )
@@ -41,7 +41,15 @@ def test_uptrend_rich_vol_sells_put_spread_with_defined_risk() -> None:
 
 
 def test_skips_when_options_not_rich() -> None:
-    exp = date(2026, 11, 24)
-    now = datetime.combine(date(2026, 11, 23), time(15, 20), tzinfo=IST)
+    exp = date(2026, 12, 1)
+    now = datetime.combine(date(2026, 11, 30), time(15, 20), tzinfo=IST)
     p = plan_trend_spread(chain(exp, 25500.0), 25500.0, 0.12, 0.12, [25000.0] * 21, now, 65)
     assert p.decision == "SKIP" and "not rich" in p.reason
+
+
+def test_entry_day_skips_nse_holiday() -> None:
+    hol = frozenset({date(2026, 11, 24)})  # Guru Nanak Jayanti, Tuesday
+    # Wed 25 Nov expiry: Mon 23 is the entry day because Tue 24 is closed.
+    assert is_entry_day(date(2026, 11, 23), date(2026, 11, 25), hol)
+    assert not is_entry_day(date(2026, 11, 23), date(2026, 11, 25), frozenset())
+    assert prev_weekday(date(2026, 11, 25), hol) == date(2026, 11, 23)

@@ -27,23 +27,70 @@ LEDGER = Path("runs") / "sell_weekly" / "ledger.jsonl"
 SD, WING, VRP_MIN = 0.75, 100.0, 1.2
 
 
-def next_weekday(d: date) -> date:
+HOLIDAYS_CSV = Path("config") / "nse_holidays.csv"
+
+
+def load_holidays(path: Path = HOLIDAYS_CSV) -> frozenset[date]:
+    """NSE trading holidays (config/nse_holidays.csv; refresh with refresh_holidays())."""
+    if not path.exists():
+        return frozenset()
+    out = set()
+    for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+        if line.strip():
+            out.add(date.fromisoformat(line.split(",", 1)[0].strip()))
+    return frozenset(out)
+
+
+def refresh_holidays(path: Path = HOLIDAYS_CSV) -> int:
+    """Merge NSE's official F&O holiday list into the CSV. Returns rows written."""
+    import requests
+
+    h = {"User-Agent": "Mozilla/5.0", "Accept": "application/json",
+         "Referer": "https://www.nseindia.com/"}
+    s = requests.Session()
+    s.get("https://www.nseindia.com/", headers=h, timeout=10)
+    data = s.get("https://www.nseindia.com/api/holiday-master?type=trading", headers=h,
+                 timeout=10).json()
+    rows = {d: "" for d in load_holidays(path)}
+    for x in data.get("FO") or data.get("CM") or []:
+        rows[datetime.strptime(x["tradingDate"], "%d-%b-%Y").date()] = x["description"]
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+            d, _, desc = line.partition(",")
+            if d.strip() and not rows.get(date.fromisoformat(d.strip())):
+                rows[date.fromisoformat(d.strip())] = desc
+    lines = [f"{d.isoformat()},{rows[d]}" for d in sorted(rows)]
+    path.write_text("\n".join(["date,description", *lines]) + "\n", encoding="utf-8")
+    return len(rows)
+
+
+def is_trading_day(d: date, holidays: frozenset[date] | None = None) -> bool:
+    hol = load_holidays() if holidays is None else holidays
+    return d.weekday() < 5 and d not in hol
+
+
+def next_trading_day(d: date, holidays: frozenset[date] | None = None) -> date:
+    hol = load_holidays() if holidays is None else holidays
     d += timedelta(days=1)
-    while d.weekday() >= 5:
+    while not is_trading_day(d, hol):
         d += timedelta(days=1)
     return d
 
 
-def prev_weekday(d: date) -> date:
+def prev_trading_day(d: date, holidays: frozenset[date] | None = None) -> date:
+    hol = load_holidays() if holidays is None else holidays
     d -= timedelta(days=1)
-    while d.weekday() >= 5:
+    while not is_trading_day(d, hol):
         d -= timedelta(days=1)
     return d
 
 
-def is_entry_day(today: date, expiry: date) -> bool:
-    """True on the last trading day before expiry (weekends skipped; NSE holidays not yet)."""
-    return next_weekday(today) == expiry
+next_weekday, prev_weekday = next_trading_day, prev_trading_day  # old names
+
+
+def is_entry_day(today: date, expiry: date, holidays: frozenset[date] | None = None) -> bool:
+    """True on the last trading day before expiry (weekends and NSE holidays skipped)."""
+    return next_trading_day(today, holidays) == expiry
 
 
 def plan_trend_spread(
@@ -69,7 +116,7 @@ def plan_trend_spread(
         return CondorPlan("SKIP", reason, exp, spot, vix, rv20, vrp, (), 0.0, 0.0, lot, 0, 0.0, 0.0)
 
     if not is_entry_day(now.date(), exp):
-        return skip(f"not an entry day: enter on {prev_weekday(exp)} (day before expiry)")
+        return skip(f"not an entry day: enter on {prev_trading_day(exp)} (day before expiry)")
     if vrp < VRP_MIN:
         return skip(f"options not rich: VIX/RV {vrp:.2f} < {VRP_MIN}")
     if not strikes:
