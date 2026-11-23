@@ -32,3 +32,20 @@
 
 - More lots means more profit **and** proportionally more drawdown.
 - Only the ≥ 1.65 bucket is clearly better, so `kq pro-signal` now says **2 lots when |Pro z| ≥ 1.65**.
+
+## "Premium = risk" tickets (research/capped_tickets.py)
+Buy an option so cheap that the whole premium + ~Rs 45 costs fits the cap, so no stop is needed.
+
+| Variant | Per yr | +yrs | Worst | Fits Rs 250 cap? |
+|---|---|---|---|---|
+| Intraday, Pro-bias days, premium 3–6, DTE 1/4 | −5k to −11k | 0–2/12 | −278 to −588 | prem 3 only |
+| 5-day Pro swing, premium 3 | +0.4k | 6/12 | −271 | ✅ (about breakeven) |
+| 5-day Pro swing, premium 6 | +1.4k | 7/12 | −521 | ❌ |
+| 5-day Pro swing, premium 12 | +4.1k (+25.9k / +23.0k by half) | 7/12 | −970 | ✅ on Rs 40k (2.5% = 1,000) |
+
+Far-OTM puts are model-optimistic (skew), but calls at premium 12 are still +12.9k.
+
+**Verdict:**
+- Cheap tickets lose intraday: they need a big move within hours.
+- On the 5-day swing they are positive but small.
+- Under a 2.5% daily cap the swing is the only positive structure, and it scales with capital (Rs 40k → premium ~12).
