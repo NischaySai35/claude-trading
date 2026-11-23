@@ -759,7 +759,7 @@ def cmd_pro_signal(a: argparse.Namespace) -> int:
         print(f"NO TRADE ({s.reason})")
     else:
         print(f"{s.action} at the next trading day's 09:20 ({s.reason}).")
-        print("  Option: ~10 trading days to expiry, premium ~Rs 140, 1 lot. Hold up to 5 days. PAPER.")
+        print("  Option: ~10 trading days to expiry, premium ~Rs 60, 1 lot. Hold 5 days, no stop. PAPER.")
     return 0
 
 

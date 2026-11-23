@@ -7,8 +7,8 @@ years positive, 2015-2026). FII net index options agreeing improves it.
 Rule (paper): z = (Pro net fut - 60d mean) / 60d std.
   z <= -0.84 and FII options z > 0  -> next morning 09:20 buy a CALL
   z >= +0.84 and FII options z < 0  -> next morning 09:20 buy a PUT
-  Option: ~10 trading days to expiry, premium ~Rs 140 (1 lot fits Rs 10k).
-  Hold up to 5 trading days. One position at a time.
+  Option: ~10 trading days to expiry, premium ~Rs 60 (best risk balance, docs/19).
+  Hold 5 trading days (stops and trails tested worse). One position at a time.
 PAPER ONLY.
 """
 # REUSE-CHECKED: participant OI|pro signal across repo -> context_daily.fii_factor is a

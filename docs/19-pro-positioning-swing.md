@@ -38,3 +38,19 @@
 |---|---|
 | Every evening after ~19:00 (NSE publishes participant OI) | `uv run kq pro-signal` → BUY CALL / BUY PUT / NO TRADE |
 | Next morning 09:20 on a signal | paper-buy ~10-DTE option, premium ~140, hold ≤ 5 days |
+
+## Sizing for Rs 10k (research/proswing_sizing.py, 96 setups, one position at a time)
+**No setup keeps the max drawdown above −Rs 8k.** Losing streaks of 10+ trades are normal for a 40%-win, big-payoff strategy.
+
+**Stops and trails were always worse:** the edge is the occasional large 5-day move, so hold 5 days.
+
+| Premium | Per yr | Avg win | +years | Max DD | Worst yr |
+|---|---|---|---|---|---|
+| 140 | +35.4k | +131% | 8/12 | −75k | −42k |
+| 90 | +28.6k | +163% | 9/12 | −58k | −33k |
+| **60 (default)** | **+22.8k** | **+183%** | **9/12** | **−38k** | −23k |
+| 40 | +17.0k | +228% | 8/12 | −30k | −16k |
+
+All rows use Pro z ±0.84 + FII confirm, hold 5 days.
+
+**Default: premium ~Rs 60.** Paper-track it against a **Rs 40k notional cushion**, which is what the worst 11-year streak needed.
