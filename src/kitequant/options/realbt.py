@@ -118,6 +118,7 @@ class SellCfg:
     stop_mult: float = 0.0  # 0 = hold to expiry; e.g. 2.0 = exit if value >= 2x credit
     slip: float = 0.5  # points per leg per side
     min_price: float = 0.5  # skip legs whose close is below this (illiquid)
+    trend_n: int = 20  # trend_spread: compare with the close this many trading days ago
 
 
 @dataclass
@@ -171,7 +172,7 @@ def backtest(cfg: SellCfg, costs: CostModel, start: date, end: date) -> list[Sel
         sides = []
         st = cfg.structure
         if st == "trend_spread":
-            hist = daily.loc[:ed, "nifty"].tail(21)
+            hist = daily.loc[:ed, "nifty"].tail(cfg.trend_n + 1)
             st = "put_spread" if hist.iloc[-1] > hist.iloc[0] else "call_spread"
         if st in ("condor", "put_spread"):
             sides.append(("PE", -1))

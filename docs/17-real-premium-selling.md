@@ -51,3 +51,20 @@ Every intraday option-*buying* test lost after costs (docs/15). The model-priced
 |---|---|
 | Day before each expiry, 15:15–15:25 | `uv run kq sell-weekly --paper` (prints TRADE/SKIP; records a TRADE) |
 | Day after expiry | `uv run kq sell-weekly --settle` |
+
+## Robustness grid (64 neighbouring settings, 1 DTE trend spread)
+- **49 of 64 are positive in BOTH halves; 59 of 64 are positive overall.** The edge is a broad region, not a lucky point.
+- **Wing:** wider earns more (average total 50 → +6k, 100 → +37k, 150 → +61k), but it also carries more max loss and margin.
+- **Strike distance:** 0.5–1.0 SD all work with 100/150 wings.
+- **VRP filter:** 1.2 is best (+46k average), but it isn't monotonic (1.1 is below no filter). Treat it as a mild bonus.
+- **Trend length:** 20–40 days works (40 days: +25.1k / +31.3k). 5 days fails in 2019–22 (noise, not trend).
+
+## Account simulation (bootstrap of the 233 real trades, 10,000 one-year paths, 1 lot)
+| Capital | P(lose half) | P(blow-up: below ~Rs 6.5k margin) | Median year | 5% year | 95% year |
+|---|---|---|---|---|---|
+| Rs 10,000 | 25% | **35%** | +7.3k | −7.2k | +18.4k |
+| Rs 15,000 | 14% | 11% | +7.6k | −7.5k | +18.4k |
+| **Rs 25,000** | 4% | **0.7%** | +7.6k | −7.3k | +18.5k |
+| Rs 50,000 | 0% | 0% | +7.5k | −7.0k | +18.4k |
+
+Capital is a cushion, not a multiplier (1 lot earns ~Rs 7.5k a typical year). **Minimum safe size ≈ Rs 25k**, and only after paper proof. The bootstrap assumes independent trades, but real losses cluster, so the true risk is higher.
