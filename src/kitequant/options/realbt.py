@@ -107,6 +107,59 @@ def nifty_daily() -> Any:
     return out
 
 
+BSE_FO = Path("data") / "lake" / "bse" / "fo"
+
+
+def bse_eod(symbol: str = "SENSEX", force: bool = False) -> Any:
+    """BSE index options (UDiFF bhavcopies, Jan 2024 on) in build_eod's layout, plus `spot`
+    (the underlying's close as BSE reports it on each row)."""
+    import pandas as pd
+
+    DERIVED.mkdir(parents=True, exist_ok=True)
+    cache = DERIVED / f"{symbol.lower()}_opt_eod.parquet"
+    if cache.exists() and not force:
+        return pd.read_parquet(cache)
+    parts = []
+    for f in sorted(BSE_FO.glob("*.csv")):
+        try:
+            df = pd.read_csv(f, low_memory=False)
+        except Exception:
+            continue
+        o = df[(df["TckrSymb"] == symbol) & (df["FinInstrmTp"] == "IDO")]
+        if o.empty:
+            continue
+        parts.append(
+            pd.DataFrame(
+                {
+                    "date": pd.Timestamp(f.name[:8]),
+                    "expiry": pd.to_datetime(o["XpryDt"]),
+                    "strike": o["StrkPric"].astype(float),
+                    "type": o["OptnTp"].str.strip(),
+                    "close": o["ClsPric"].astype(float),
+                    "settle": o["SttlmPric"].astype(float),
+                    "oi": o["OpnIntrst"].astype(float),
+                    "vol": o["TtlTradgVol"].astype(float),
+                    "spot": o["UndrlygPric"].astype(float),
+                }
+            )
+        )
+    eod = pd.concat(parts, ignore_index=True)
+    eod.to_parquet(cache)
+    return eod
+
+
+def bse_daily(eod: Any) -> Any:
+    """Underlying close per day from the bhavcopy (in column "nifty" for backtest()), India
+    VIX from the minute lake, realised 20-day vol."""
+    import numpy as np
+
+    vix = nifty_daily()["vix"]
+    spot = eod[eod["spot"] > 0].groupby("date")["spot"].median()
+    out = spot.to_frame("nifty").join(vix, how="left")
+    out["rv20"] = np.log(out["nifty"]).diff().rolling(20).std() * np.sqrt(252) * 100
+    return out
+
+
 @dataclass(frozen=True)
 class SellCfg:
     name: str = "condor"
@@ -140,13 +193,23 @@ def _pick(chain: Any, typ: str, target: float) -> Any:
     return c.iloc[(c["strike"] - target).abs().argsort().iloc[0]]
 
 
-def backtest(cfg: SellCfg, costs: CostModel, start: date, end: date) -> list[SellTrade]:
+def backtest(
+    cfg: SellCfg,
+    costs: CostModel,
+    start: date,
+    end: date,
+    eod: Any = None,
+    daily: Any = None,
+    qty: int = QTY,
+) -> list[SellTrade]:
+    """eod/daily default to NIFTY; pass bse_eod()/bse_daily() for SENSEX (column "nifty" then
+    holds the underlying's close)."""
     import math
 
     import pandas as pd
 
-    eod = build_eod()
-    daily = nifty_daily()
+    eod = build_eod() if eod is None else eod
+    daily = nifty_daily() if daily is None else daily
     eod = eod[(eod["date"] >= pd.Timestamp(start)) & (eod["date"] <= pd.Timestamp(end))]
     days = sorted(eod["date"].unique())
     by_day = {d: g for d, g in eod.groupby("date")}
@@ -224,11 +287,11 @@ def backtest(cfg: SellCfg, costs: CostModel, start: date, end: date) -> list[Sel
         n_orders = 2 * len(legs)
         dd = ed.date()
         charges = n_orders * (
-            costs.leg(Segment.OPT, Side.SELL, QTY, max(credit / len(legs), 0.05), dd).total
+            costs.leg(Segment.OPT, Side.SELL, qty, max(credit / len(legs), 0.05), dd).total
         )
         if reason == "STOP":
-            charges += n_orders * costs.leg(Segment.OPT, Side.BUY, QTY, 1.0, dd).total
-        net = round((credit - exit_value) * QTY - charges, 2)
+            charges += n_orders * costs.leg(Segment.OPT, Side.BUY, qty, 1.0, dd).total
+        net = round((credit - exit_value) * qty - charges, 2)
         trades.append(
             SellTrade(
                 dd,

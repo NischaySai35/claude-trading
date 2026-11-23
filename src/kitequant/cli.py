@@ -788,6 +788,7 @@ def cmd_download(a: argparse.Namespace) -> int:
         "kite-options": [dl.kite_options],
         "kite-daily": [dl.kite_daily_all],
         "nse": [dl.nse_archives],
+        "bse": [dl.bse_archives],
         "global": [dl.global_markets],
     }
     for fn in jobs[a.what]:
@@ -1032,7 +1033,9 @@ def main(argv: list[str] | None = None) -> int:
     dlp = sub.add_parser("download", help="bulk historical data lake (resumable)")
     dlp.add_argument(
         "what",
-        choices=["kite", "kite-minute", "kite-fut", "kite-options", "kite-daily", "nse", "global"],
+        choices=[
+            "kite", "kite-minute", "kite-fut", "kite-options", "kite-daily", "nse", "bse", "global"
+        ],
     )
     dlp.set_defaults(fn=cmd_download)
     lb = sub.add_parser("lab", help="PAPER brain lab: several personas on one live feed")

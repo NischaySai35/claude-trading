@@ -340,6 +340,54 @@ def nse_archives(start: date = date(2015, 1, 1), end: date | None = None) -> Non
     _log(f"nse done: {counts}")
 
 
+def bse_archives(start: date = date(2024, 1, 1), end: date | None = None) -> None:
+    """BSE F&O UDiFF bhavcopies (SENSEX/BANKEX weekly options; available from Jan 2024).
+    BSE answers missing days with an HTML page and status 200, so files are checked by header."""
+    import requests
+
+    end = end or date.today() - timedelta(days=1)
+    s = requests.Session()
+    h = {**UA, "Referer": "https://www.bseindia.com/"}
+    mfile = LAKE / "bse" / "missing.json"
+    missing: set[str] = set(json.loads(mfile.read_text("utf-8"))) if mfile.exists() else set()
+    counts: dict[str, int] = {}
+    for n, d in enumerate(_weekdays(start, end), 1):
+        ymd = d.strftime("%Y%m%d")
+        out = LAKE / "bse" / "fo" / f"{ymd}.csv"
+        url = (
+            "https://www.bseindia.com/download/Bhavcopy/Derivative/"
+            f"BhavCopy_BSE_FO_0_0_0_{ymd}_F_0000.CSV"
+        )
+        if out.exists():
+            res = "have"
+        elif ymd in missing:
+            res = "missing"
+        else:
+            res = "error"
+            for attempt in range(3):
+                try:
+                    r = s.get(url, headers=h, timeout=30)
+                    if r.status_code == 200 and r.content[:6] == b"TradDt":
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        out.write_bytes(r.content)
+                        res = "ok"
+                    elif r.status_code in (200, 403, 404):
+                        missing.add(ymd)
+                        res = "missing"
+                    break
+                except Exception:
+                    _t.sleep(3 * (attempt + 1))
+            _t.sleep(0.4)
+        counts[res] = counts.get(res, 0) + 1
+        if n % 50 == 0:
+            mfile.parent.mkdir(parents=True, exist_ok=True)
+            mfile.write_text(json.dumps(sorted(missing)), "utf-8")
+            _log(f"bse {d}: {counts}")
+    mfile.parent.mkdir(parents=True, exist_ok=True)
+    mfile.write_text(json.dumps(sorted(missing)), "utf-8")
+    _log(f"bse done: {counts}")
+
+
 # ---------------------------------------------------------------- global
 def global_markets() -> None:
     import yfinance as yf

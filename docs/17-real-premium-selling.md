@@ -146,3 +146,21 @@ For each entry day we have **both** real outcomes (the put spread and the call s
 **Verdict: keep the 20-day trend.**
 - It isn't a direction forecast. It puts the short strike on the side the market is drifting away from, where big moves are less likely.
 - ML adds nothing here, and filters only cut good trades.
+
+## Out-of-market test: SENSEX weeklies (BSE, Feb 2024 → Nov 2026; research/sell_sensex.py)
+**Data:** `kq download bse` (712 UDiFF bhavcopies, 335k SENSEX option rows, 167 expiries).
+
+**The NIFTY rule unchanged, scaled to SENSEX:** 300-pt wing, 20 qty, 1.5-pt slippage. The data checks out: daily-return correlation with NIFTY is 0.984, and the credit is 15% of the wing (vs NIFTY's 14%).
+
+| | Trades | Win% | Net | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|
+| SENSEX rule | 74 | 76% | **−21.1k** | −19.7k | −4.9k | +3.6k |
+| SENSEX neighbourhood (18 settings) | | | **0/18 positive** (−13k to −48k) | | | |
+| NIFTY rule, same dates | 76 | 87% | +22.8k | +21.3k | +0.0k | +1.4k |
+| NIFTY + SENSEX combined | 150 | 81% | +1.7k | | | |
+
+**What this teaches (an important warning):**
+- The same market on a different expiry weekday flipped a +21k year into −20k. SENSEX trades lost over half the wing in 16/74 trades, versus 7/76 on NIFTY.
+- So a large part of NIFTY's result depends on *which* days happened to be entry days. It is not a universal "sell 1-DTE spreads" law.
+- NIFTY itself made only +1.4k across 2025–26 (2024 carried it).
+- **Not adding SENSEX.** The NIFTY rule stays a paper-trading *hypothesis* with a small, fragile edge. Live paper results now matter more than any further backtest.
