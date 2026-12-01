@@ -30,3 +30,6 @@ Thumbs.db
 
 # Trained models (derived from data; reproducible with `kq winrate --save`)
 models/
+
+# Runtime logs (brains, recorder, dashboard; dashboard log shows public IP)
+logs/

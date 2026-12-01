@@ -274,6 +274,18 @@ class FastOptionsTrader:
             tmp.replace(self.log_dir / "status.json")
         except PermissionError:
             pass  # Windows: a reader (dashboard) holds the file; next write in ~2 s wins
+        # 25 Nov: persist closed trades as they happen (a hard kill used to lose the day's
+        # trades, which were only written in run_live's `finally`).
+        n = len(self.trades)
+        if n and n != getattr(self, "_saved_n", -1):
+            out = self.log_dir / f"trades-{now.date()}.jsonl"
+            tmp2 = out.with_suffix(".tmp")
+            tmp2.write_text("".join(json.dumps(asdict(tr)) + "\n" for tr in self.trades), "utf-8")
+            try:
+                tmp2.replace(out)
+                self._saved_n = n
+            except PermissionError:
+                pass
 
 
 def run_live(

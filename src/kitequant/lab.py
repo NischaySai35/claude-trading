@@ -34,12 +34,15 @@ from kitequant.smartopt import BANK_TOKEN, SmartConfig, SmartOptionsTrader
 # 10k), day aim 5% (Rs 500) then lock max(4%, 60% of the peak). Model replay 2015-26 says the
 # tight cap costs profit (docs/20); kept because the user made it compulsory. Paper will judge.
 BASE = SmartConfig(
-    capital=10_000.0, risk_pct=0.25, max_trades=999, max_hold_min=30, daily_loss_pct=0.025,
+    capital=20_000.0, risk_pct=0.25, max_trades=999, max_hold_min=30, daily_loss_pct=0.025,
     day_aim_pct=0.05, day_floor_pct=0.04, day_lock_frac=0.6,
 )
 
 PERSONAS: dict[str, SmartConfig] = {
-    "balanced": replace(BASE, name="balanced"),
+    # 25 Nov 12:25, user order ("more aggressive, need 5k today"): entry bar 0.55 -> 0.40, every
+    # loss/lock rule from BASE kept (hard cap 2.5% = Rs 500 on 20k). Model replays: 0.40 lost
+    # ~10x more than 0.55 (2023-26). Paper experiment; judge after the day, revert if worse.
+    "balanced": replace(BASE, name="balanced", threshold=0.40),
     "aggressive": replace(
         BASE,
         name="aggressive",
@@ -79,6 +82,18 @@ PERSONAS: dict[str, SmartConfig] = {
         max_hold_min=330,
         risk_pct=0.35,
     ),
+    "range": replace(  # 25 Nov: sells far-OTM protected spread on quiet, directionless bars
+        BASE,
+        name="range",
+        vehicle="credit",
+        neutral_max=0.25,
+        credit_delta=0.15,
+        credit_take=0.5,
+        spread_steps=2,
+        max_hold_min=330,
+        risk_pct=0.35,
+        max_chop=99,
+    ),
     "contrarian": replace(
         BASE,
         name="contrarian",
@@ -88,6 +103,11 @@ PERSONAS: dict[str, SmartConfig] = {
         max_hold_min=20,
         cooldown_min=5,
     ),
+    # 26 Nov: THE minute brain (brain 1 of 2). The tested config: BASE with threshold 0.55
+    # (0.70 after 13:30), Pro gate, the user's day rules, all 16 feeds (futures, breadth...).
+    # `kq smart` lacked the futures/stock feeds, the Pro bias and the day rules, so use
+    # `kq lab --personas minute` instead.
+    "minute": replace(BASE, name="minute"),
 }
 VIX_TOKEN = 264969
 NIFTY_TOKEN = 256265

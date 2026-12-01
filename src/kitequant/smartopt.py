@@ -119,6 +119,9 @@ class SmartConfig(FastConfig):
     credit_delta: float = 0.35  # |delta| of the sold leg
     credit_take: float = 0.7  # take profit after keeping this share of the credit
     min_credit: float = 5.0  # points
+    # 25 Nov "range seller": trade only when the brain sees NO direction (|score| <= this) and
+    # sell the far-OTM spread on the Pro-bias side (sideways or with-bias move = profit).
+    neutral_max: float = 0.0  # 0 = off
     credit_stop: str = "strike"  # "strike": exit only if NIFTY breaches the sold strike
     # (sellers need room + time); "atr": the buyer-style tight ATR stop (failed: -292/trade)
     daily_ctx_on: bool = False  # 23 Nov: hand-weighted FII/global cost -26k (ML uses them)
@@ -375,7 +378,13 @@ class SmartOptionsTrader(FastOptionsTrader):
         if self.vix and self.vix_open and self.vix / self.vix_open - 1 > cfg.vix_jump:
             thr += 0.10
             why.append(f"VIX jumped {self.vix / self.vix_open - 1:.0%} (stricter)")
-        if abs(score) < thr:
+        if cfg.neutral_max:
+            if abs(score) > cfg.neutral_max:
+                why.append(f"range seller: score {score:+.2f} shows a direction (needs |s| <= "
+                           f"{cfg.neutral_max:.2f})")
+            if not self.pro_bias:
+                why.append("range seller: no Pro bias to pick the safe side")
+        elif abs(score) < thr:
             why.append(f"score {score:+.2f} below the {thr:.2f} needed")
         ext = abs(c - self.ema21) / a5
         if ext > cfg.max_extension:
@@ -408,6 +417,8 @@ class SmartOptionsTrader(FastOptionsTrader):
             why.append(f"opening guard until {cfg.open_guard_until:%H:%M} (whipsaw zone)")
         b1 = a5 / math.sqrt(5)
         sgn_t = 1 if score > 0 else -1
+        if cfg.neutral_max and self.pro_bias:
+            sgn_t = self.pro_bias
         if cfg.contrarian:
             sgn_t = -sgn_t
         for o, c_ in list(zip(list(self.bars_open)[-3:], list(self.closes)[-3:], strict=False)):
@@ -417,7 +428,7 @@ class SmartOptionsTrader(FastOptionsTrader):
         if cfg.pro_gate and self.pro_bias and sgn_t != self.pro_bias:
             why.append(f"against the Pro-positioning bias ({'UP' if self.pro_bias > 0 else 'DOWN'};"
                        " docs/19)")
-        if cfg.core_agree and self._last_f and not cfg.contrarian:
+        if cfg.core_agree and self._last_f and not cfg.contrarian and not cfg.neutral_max:
             sg = 1 if score > 0 else -1
             if not any(self._last_f.get(k, 0) * sg > 0.2 for k in ("orb", "trend", "session")):
                 why.append("core: none of range/trend/session agrees (H7)")
@@ -521,6 +532,8 @@ class SmartOptionsTrader(FastOptionsTrader):
         self._last_f = f
         blocked = self._blocked(bar.close, now, score)
         go_call = score > 0
+        if self.cfg.neutral_max and self.pro_bias:
+            go_call = self.pro_bias > 0
         if self.cfg.contrarian:  # fade a stretched 15-min move once a reversal bar appears
             base = max(self.base5, 1e-9)
             move = bar.close - self.closes[-16] if len(self.closes) > 16 else 0.0
@@ -1095,7 +1108,8 @@ class SmartOptionsTrader(FastOptionsTrader):
             self.levels = [float(prev["high"]), float(prev["low"]), float(prev["close"])]
         except Exception as exc:
             self._note(now, f"prior-day levels unavailable: {exc}")
-        rows = kite.historical_data(token, start, now, "minute")
+        # 27 Nov: started pre-open (09:14) -> start > now and Kite rejects the request.
+        rows = kite.historical_data(token, start, now, "minute") if now > start else []
         self.warming = True
         n = 0
         for r in rows:

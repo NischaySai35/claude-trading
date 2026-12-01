@@ -10,6 +10,7 @@ Tabs:
 from __future__ import annotations
 
 import json
+from datetime import date as _date
 import re
 import time
 from dataclasses import replace
@@ -128,8 +129,9 @@ rules = load_market_rules()
 
 # ---------------------------------------------------------------- sidebar
 run_dir = Path(st.sidebar.text_input("Run directory", "runs/paper"))
-auto = st.sidebar.checkbox("Auto-refresh live tab", value=True)
-refresh = st.sidebar.slider("Refresh (s)", 2, 30, 5)
+today_every = st.sidebar.slider("Today tab refresh (s)", 1, 10, 1)
+auto = st.sidebar.checkbox("Auto-refresh other tabs", value=False)
+refresh = st.sidebar.slider("Other tabs refresh (s)", 2, 30, 5)
 st.sidebar.markdown("### Kill switch")
 if is_killed():
     st.sidebar.error(f"KILLED: {kill_reason()}  (re-arm from terminal: `kq unkill`)")
@@ -137,8 +139,8 @@ elif st.sidebar.button("KILL: flatten & stop", type="primary"):
     set_kill("dashboard")
     st.sidebar.error("Kill switch set")
 
-smart_tab, lab_tab, live_tab, settings_tab = st.tabs(
-    ["Rs 10k options brain", "Brain lab (personas)", "Futures (systems test)", "Settings"]
+today_tab, lab_tab, live_tab, smart_tab, settings_tab = st.tabs(
+    ["Today", "Old lab (retired)", "Futures (systems test)", "Past days", "Settings"]
 )
 
 _FACTOR_HELP = {
@@ -207,6 +209,8 @@ def render_options(path: str, title: str, smart: bool) -> None:
         f = json.loads(fast_file.read_text("utf-8"))
         st.title(title)
         st.caption(f"Last update {f.get('ts')} · simulated fills only · no real orders")
+        if str(f.get("ts", ""))[:10] != _date.today().isoformat():
+            st.warning(f"⚠️ Old data from {str(f.get('ts', ''))[:10]}, not today.")
         cap = float(f.get("capital") or 0)
         eq = float(f.get("equity") or 0)
         day = float(f.get("day_net") or 0)
@@ -262,8 +266,233 @@ def render_options(path: str, title: str, smart: bool) -> None:
             st.dataframe(list(reversed(f["events"])), use_container_width=True)
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def _ltp(symbols: tuple[str, ...]) -> dict[str, float]:
+    try:
+        from kitequant.brokers.kite import client
+
+        q = client().ltp(["NFO:" + x for x in symbols])
+        return {k.split(":", 1)[1]: float(v["last_price"]) for k, v in q.items()}
+    except Exception:  # no session / market closed: show entry price only
+        return {}
+
+
+def _swings(closed_on: str | None = None) -> list[dict]:
+    """Open swing trades, or (closed_on=YYYY-MM-DD) swings closed that day."""
+    out = []
+    for fp in sorted(Path("runs/today").glob("pro_swing_*.json")):
+        try:
+            t = json.loads(fp.read_text("utf-8"))
+        except Exception:
+            continue
+        if closed_on is None and t.get("status") == "OPEN":
+            out.append(t)
+        elif closed_on and t.get("status") == "CLOSED" and str(t.get("exit_time", "")).startswith(closed_on):
+            out.append(t)
+    return out
+
+
+@st.fragment(run_every=today_every)
+def _today() -> None:
+    # ONE brain (user, 25 Nov): the streaming scalper is THE brain. Lab personas are retired.
+    today = _date.today().isoformat()
+    st.title(f"Today · {_date.today():%a %d %b %Y} (PAPER)")
+    budget, goal = 20_000.0, 5_000.0
+    sf = Path("runs/stream/status.json")
+    sx: dict = {}
+    if sf.exists():
+        try:
+            sx = json.loads(sf.read_text("utf-8"))
+        except Exception:
+            sx = {}
+    if sx and str(sx.get("ts", ""))[:10] != today:
+        sx = {}
+    brain_day = float(sx.get("day_net") or 0)
+    # legacy: a swing trade closed today still counts toward today's money
+    swings_done = _swings(closed_on=today)
+    legacy = sum(float(t.get("net") or 0) for t in swings_done)
+    mf = Path("runs/lab/minute/status.json")
+    mx: dict = {}
+    try:
+        mx = json.loads(mf.read_text("utf-8")) if mf.exists() else {}
+    except Exception:
+        mx = {}
+    if mx and str(mx.get("ts", ""))[:10] != today:
+        mx = {}
+    minute_day = float(mx.get("day_net") or 0)
+    total = brain_day + minute_day + legacy
+    sc = sx.get("scalp") or {}
+    risk = sx.get("risk") or {}
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Today total, both brains (Rs)", f"{total:+,.0f}",
+              f"minute {minute_day:+,.0f} · seconds {brain_day:+,.0f}", delta_color="off")
+    c2.metric("Seconds brain P&L (Rs)", f"{brain_day:+,.0f}",
+              f"{sx.get('trades', 0)} trades / {sx.get('wins', 0)} wins", delta_color="off")
+    c3.metric("Loss room left (Rs)", f"{float(risk.get('room') or 0):,.0f}",
+              "HALTED" if sx.get("halted") else "OK", delta_color="off")
+    lat = sx.get("latency_ms") or {}
+    c4.metric("Think time / second", f"{lat.get('p50', 0):.1f} ms", delta_color="off")
+    st.progress(min(max(total / goal, 0.0), 1.0), text=f"Goal Rs {goal:,.0f}: Rs {total:,.0f}")
+
+    st.subheader("🧠 What the brain sees right now")
+    if not sx:
+        st.info("Brain not running today. Start it: `KQ_SCALP=1 uv run --no-sync kq stream --paper`")
+    else:
+        a1, a2, a3 = st.columns(3)
+        s = float(sc.get("score") or 0)
+        a1.metric("Signal", f"{s:+.2f}", "UP" if s > 0 else "DOWN", delta_color="off")
+        thr = sc.get("threshold")
+        a2.metric("Enters when |signal| ≥", f"{thr:.2f}" if thr else "learning…",
+                  f"strongest {100 * (sc.get('top_pct') or 0):.1f}% of seconds", delta_color="off")
+        a3.metric("NIFTY", f"{float(sx.get('nifty') or 0):,.1f}",
+                  f"VIX {float(sx.get('vix') or 0):.2f}", delta_color="off")
+        pos = sx.get("open_position")
+        if pos:
+            u = sc.get("urge") or {}
+            st.warning(
+                f"🟠 IN A TRADE: {pos.get('symbol')} × {pos.get('qty')} · bought {pos.get('entry')} → "
+                f"now {pos.get('mark')} · since {str(pos.get('entry_time', ''))[11:19]} · worst case "
+                f"Rs {pos.get('worst_case_rs')} · **urge to exit {100 * (u.get('urge') or 0):.0f}%** "
+                "(sells at 50%)"
+            )
+            if u:
+                st.dataframe([{"pressure": k, "value": v} for k, v in u.items() if k != "urge"],
+                             hide_index=True)
+        elif sx.get("rule_gates"):
+            st.caption("Waiting: " + " · ".join(sx["rule_gates"][:3]))
+        elif sc.get("last_plan"):
+            st.caption(f"Last decision: {sc['last_plan']}")
+        else:
+            st.caption("Watching every second for a strong burst.")
+
+    st.subheader("✅ Trades today")
+    rows = [{
+        "in": str(t.get("entry_time", ""))[11:19], "out": str(t.get("exit_time", ""))[11:19],
+        "held s": t.get("hold_s"), "option": t.get("symbol"),
+        "dir": "UP" if (t.get("direction") or 0) > 0 else "DOWN", "entry": t.get("entry"),
+        "exit": t.get("exit"), "why exit": t.get("reason"), "charges": t.get("charges"),
+        "net Rs": t.get("net"),
+    } for t in reversed(sx.get("trade_log") or [])]
+    rows += [{
+        "in": str(t.get("entry_time", ""))[11:16], "out": str(t.get("exit_time", ""))[11:16],
+        "held s": None, "option": t["symbol"] + " (old swing)", "dir": "UP",
+        "entry": t["entry_price"], "exit": t.get("exit_price"), "why exit": t.get("exit_reason"),
+        "charges": t.get("charges"), "net Rs": t.get("net"),
+    } for t in swings_done]
+    if rows:
+        st.dataframe(rows, use_container_width=True, hide_index=True)
+    else:
+        st.caption("No trades yet today.")
+
+    st.divider()
+    st.header("⏱️ Brain 1: minute brain (longer trades)")
+    if mx:
+        render_options(str(mf), "Minute brain · Rs 20k · own Rs 500 cap", True)
+    else:
+        st.info("Minute brain not running today. Start: `uv run --no-sync kq lab --personas minute`")
+    st.divider()
+    st.header("⚡ Brain 2: seconds brain v2 (developing)")
+    _xray()
+
+
+def _xray() -> None:
+    """Brain X-ray (user, 26 Nov): every live value the brain reads, biggest drivers highlighted."""
+    lf = Path("runs/stream/live.json")
+    st.subheader("🔬 Brain X-ray: everything it sees, every second")
+    try:
+        lv = json.loads(lf.read_text("utf-8"))
+    except Exception:
+        st.caption("No live view yet (it appears once the brain is running).")
+        return
+    if str(lv.get("ts", ""))[:10] != _date.today().isoformat():
+        st.caption("Live view is from an older day.")
+        return
+    wu = lv.get("warmup") or [0, 0]
+    b1, b2, b3, b4 = st.columns(4)
+    b1.metric("Market second", str(lv.get("ts", ""))[11:19])
+    b2.metric("Ticks / second in", f"{lv.get('ticks_per_s', 0):,.0f}",
+              f"{lv.get('instruments', 0)} instruments · {lv.get('ticks_total', 0):,} total",
+              delta_color="off")
+    b3.metric("Warm-up", "ready" if wu[0] >= wu[1] else f"{wu[0]}/{wu[1]} s",
+              "seconds of signal history it compares against", delta_color="off")
+    em = lv.get("exp_move") or {}
+    b4.metric("Predicted NIFTY move 2m / 5m", f"{em.get('120', 0):+.1f} / {em.get('300', 0):+.1f} pts",
+              "needs ≈ ±8 pts for the Rs 200 rule (ATM)", delta_color="off")
+    if lv.get("last_plan"):
+        st.caption(f"Last entry check: {lv['last_plan']}")
+    if lv.get("gates"):
+        st.caption("Blocked by: " + " · ".join(lv["gates"][:4]))
+
+    def hl(col: str):
+        def f(v):
+            if not isinstance(v, (int, float)):
+                return ""
+            a = min(abs(v) / 0.5, 1.0)
+            c = "34,170,90" if v > 0 else "220,60,60"
+            return f"background-color: rgba({c},{0.15 + 0.6 * a:.2f}); font-weight: 600" if a > 0.3 else ""
+        return f
+
+    st.markdown("**Entry signal: the 11 clues (green pushes UP, red pushes DOWN; biggest first)**")
+    clues = sorted(lv.get("clues") or [], key=lambda r: -abs(r.get("push", 0)))
+    if clues:
+        import pandas as pd
+        df = pd.DataFrame(clues)[["clue", "push", "z", "weight", "value"]]
+        st.dataframe(df.style.map(hl("push"), subset=["push", "z"]).format(
+            {"push": "{:+.3f}", "z": "{:+.2f}", "weight": "{:.1f}", "value": "{:.4g}"}),
+            hide_index=True, use_container_width=True)
+        st.caption(f"Signal = sum of push = {lv.get('score')} · enters at |signal| ≥ "
+                   f"{lv.get('threshold') or 'warming up'}")
+    rp = lv.get("rule_parts") or {}
+    if rp:
+        st.markdown("**Rule layer**: " + " · ".join(f"{k} {v:+.2f}" for k, v in rp.items()))
+
+    import pandas as pd
+    t1, t2, t3 = st.tabs(["Option chain (nearest expiry)", "Index / futures / stocks",
+                          "All features (model view)"])
+    with t1:
+        ch = pd.DataFrame(lv.get("chain") or [])
+        if not ch.empty:
+            nifty = float(lv.get("nifty") or 0)
+            atm = ch.iloc[(ch["strike"] - nifty).abs().argsort()[:1]].index[0]
+            lo, hi = max(atm - 10, 0), atm + 11
+            ch = ch.iloc[lo:hi]
+            cols = [c for c in ["CE oi", "CE vol", "CE imb", "CE bid", "CE ask", "CE ltp", "strike",
+                                "PE ltp", "PE bid", "PE ask", "PE imb", "PE vol", "PE oi"] if c in ch]
+            ch = ch[cols]
+            atm_k = round(nifty / 50) * 50
+
+            def row_hl(r):
+                return ["background-color: rgba(255,200,0,0.25)" if r["strike"] == atm_k else ""] * len(r)
+            st.dataframe(ch.style.apply(row_hl, axis=1).map(hl("x"), subset=[c for c in ["CE imb", "PE imb"] if c in ch])
+                         .format(precision=2), hide_index=True, use_container_width=True, height=780)
+            st.caption(f"Expiry {str(lv.get('expiry', ''))[:10]} · yellow = ATM · imb = 5-level "
+                       "order-book imbalance (green = more buyers)")
+    with t2:
+        ot = pd.DataFrame(lv.get("others") or [])
+        if not ot.empty:
+            st.dataframe(ot.style.map(hl("imb5"), subset=["imb5"]).format(precision=2),
+                         hide_index=True, use_container_width=True, height=600)
+    with t3:
+        fe = pd.DataFrame(lv.get("features") or [])
+        if not fe.empty:
+            q = st.text_input("Filter features", "", key="xray_filter")
+            if q:
+                fe = fe[fe["feature"].str.contains(q, case=False)]
+            fe = fe.reindex(fe["model_push"].abs().sort_values(ascending=False).index)
+            st.dataframe(fe.style.map(hl("model_push"), subset=["model_push"]).format(
+                {"value": "{:.4g}", "model_push": "{:+.4f}"}), hide_index=True,
+                use_container_width=True, height=600)
+            st.caption("model_push = how much this feature moves the learning model's 5-minute "
+                       "UP-vs-DOWN view right now (sorted biggest first)")
+
+
+with today_tab:
+    _today()
+
 with smart_tab:
-    render_options("runs/smart/status.json", "Rs 10k options brain (PAPER)", True)
+    st.caption("Older runs. Today's numbers are on the Today tab.")
+    render_options("runs/smart/status.json", "Rs 10k options brain (last run)", True)
 
 with lab_tab:
     st.title("Brain lab: personas on the same market (PAPER)")

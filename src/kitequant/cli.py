@@ -877,6 +877,105 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_stream(a: argparse.Namespace) -> int:
+    if not a.paper:
+        print("kq stream runs PAPER only: pass --paper (no orders are ever sent).")
+        return 2
+    from kitequant.stream.live import run_child, run_supervised
+
+    if a.child:
+        return run_child()
+    print("PAPER MODE ONLY - streaming brain on its own websocket (runs/stream/status.json).")
+    return run_supervised()
+
+
+def cmd_stream_replay(a: argparse.Namespace) -> int:
+    from datetime import date as _date
+
+    from kitequant.daily_research import todays_costs
+    from kitequant.stream.replay import (
+        OUT,
+        MinutePrior,
+        matched_random,
+        replay_day,
+        replay_minutes,
+    )
+
+    costs = todays_costs()
+    keys = ("trades", "win_rate", "net", "per_trade", "max_dd", "hash")
+
+    def show(tag: str, m: dict[str, Any]) -> None:
+        print(f"{tag}: " + ", ".join(f"{k} {m.get(k)}" for k in keys))
+        for y, r in sorted(m.get("per_year", {}).items()):
+            print(f"   {y}: {r}")
+
+    if a.day:
+        d = _date.fromisoformat(a.day)
+        if a.policy == "brain":
+            show("brain", replay_day(d, costs, seed=a.seed, label=a.label))
+            return 0
+        bf = OUT / f"{d}-brain" / "metrics.json"
+        brain = json.loads(bf.read_text()) if bf.exists() else replay_day(d, costs, seed=a.seed)
+        res = (replay_day(d, costs, policy="random", random_p=a.random_p, seed=a.seed,
+                          label=a.label) if a.random_p else
+               matched_random(brain, lambda p: replay_day(d, costs, policy="random", random_p=p,
+                                                          seed=a.seed, label=a.label)))
+        show("brain ", brain)
+        show("random", res)
+        return 0
+    if not (a.minute_from and a.minute_to):
+        print("give --day D or --minute-from A --minute-to B")
+        return 2
+    s, e = _date.fromisoformat(a.minute_from), _date.fromisoformat(a.minute_to)
+    print(f"MODEL-PRICED minute replay {s}..{e} (Black-76, IV 0.85 x VIX, 0.5-pt spread)")
+    prior = MinutePrior(s - timedelta(days=30), e, oos=not a.in_sample_prior)
+    tag = f"minute-{s}-{e}"
+    brain_lab = a.label or f"{tag}-brain"
+    if a.policy == "brain":
+        show("brain", replay_minutes(s, e, costs, seed=a.seed, label=brain_lab, prior=prior))
+        return 0
+    bf = OUT / f"{tag}-brain" / "metrics.json"
+    brain = (json.loads(bf.read_text()) if bf.exists() else
+             replay_minutes(s, e, costs, seed=a.seed, label=f"{tag}-brain", prior=prior))
+    lab = a.label or f"{tag}-random"
+    res = (replay_minutes(s, e, costs, policy="random", random_p=a.random_p, seed=a.seed,
+                          label=lab, prior=prior) if a.random_p else
+           matched_random(brain, lambda p: replay_minutes(s, e, costs, policy="random",
+                                                          random_p=p, seed=a.seed, label=lab,
+                                                          prior=prior)))
+    show("brain ", brain)
+    show("random", res)
+    return 0
+
+
+def cmd_ticks_derive(a: argparse.Namespace) -> int:
+    from datetime import date as _date
+
+    from kitequant.stream.derive import OUT, derive_day
+
+    days = a.days or sorted(p.name for p in Path("data/raw").glob("20*") if p.is_dir())
+    for d in days:
+        r = derive_day(_date.fromisoformat(d))
+        print(f"{d}: {r} -> {OUT / d}", flush=True)
+    return 0
+
+
+def cmd_stream_bench(a: argparse.Namespace) -> int:
+    from datetime import date as _date
+
+    from kitequant.daily_research import todays_costs
+    from kitequant.stream.bench import run_bench
+    from kitequant.stream.replay import replay_day
+
+    d = _date.fromisoformat(a.day)
+    core = run_bench(d, max_seconds=a.seconds or None)
+    print(f"CORE (book + features) {d}: " + json.dumps({k: round(v, 3) for k, v in core.items()}))
+    r = replay_day(d, todays_costs(), label=f"bench-{d}", save_out=True)
+    print(f"FULL ENGINE per second (book..policy..risk..fills, async prior excluded): "
+          f"{json.dumps(r['latency_ms'])}  (gate: p99 <= 10 ms)")
+    return 0
+
+
 def cmd_kill(a: argparse.Namespace) -> int:
     set_kill(a.reason)
     print(f"KILL SWITCH SET ({DEFAULT_KILL_FILE}). Engine will flatten and stop new entries.")
@@ -1088,6 +1187,29 @@ def main(argv: list[str] | None = None) -> int:
     mt.add_argument("--tag", default="h30")
     mt.add_argument("--version", type=int, default=1, help="1 base, 2 + breadth/sectors/daily")
     mt.set_defaults(fn=cmd_ml_train)
+
+    st = sub.add_parser("stream", help="PAPER streaming brain v2 on its own websocket (docs/23)")
+    st.add_argument("--paper", action="store_true", help="required: paper only, never orders")
+    st.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    st.set_defaults(fn=cmd_stream)
+    sr = sub.add_parser("stream-replay", help="replay the streaming brain (ticks or minute lake)")
+    sr.add_argument("--day", default="", help="recorded tick day YYYY-MM-DD (data/raw)")
+    sr.add_argument("--minute-from", default="", help="minute replay start (model-priced)")
+    sr.add_argument("--minute-to", default="", help="minute replay end")
+    sr.add_argument("--policy", choices=("brain", "random"), default="brain")
+    sr.add_argument("--random-p", type=float, default=0.0, help="random entry prob per second")
+    sr.add_argument("--seed", type=int, default=7)
+    sr.add_argument("--label", default="")
+    sr.add_argument("--in-sample-prior", action="store_true",
+                    help="use the final (all-years) prior instead of walk-forward fold models")
+    sr.set_defaults(fn=cmd_stream_replay)
+    sb = sub.add_parser("stream-bench", help="per-second latency of the streaming brain")
+    sb.add_argument("--day", default="2026-11-25")
+    sb.add_argument("--seconds", type=int, default=0)
+    sb.set_defaults(fn=cmd_stream_bench)
+    td = sub.add_parser("ticks-derive", help="per-second options+greeks and features from recorded ticks")
+    td.add_argument("days", nargs="*", help="YYYY-MM-DD (default: every recorded day)")
+    td.set_defaults(fn=cmd_ticks_derive)
 
     dr = sub.add_parser("doctor", help="read-only pre-flight check of the Kite pipeline")
     dr.add_argument("--symbols", nargs="+", default=["NIFTY-FUT"])

@@ -122,3 +122,89 @@ The user asked for the lessons and many more inputs to be used now, not after te
 | 2026-11-23 | Skip if room to the OI wall/level < aim (H6) | pending | — | — |
 | 2026-11-23 | Require a trend/orb/session agreement (H7) | pending | — | — |
 | 2026-11-23 | Expiry afternoon: stricter entry / no buying into falling IV (H8) | pending | — | — |
+
+## 25 Nov 2026 (Wed): Pro-swing CALL, paper, OPEN
+- Signal (23 Nov data): Pro net futures z −1.68, FII net options z +2.33 → BUY CALL, VERY STRONG → 2 lots.
+- Entered late at 11:25 (planned 09:20; login at 11:20). NIFTY 08-Dec 26900 CE, 130 qty @ 61.95 (the ask) = Rs 8,053.5. Spot 25,916.6.
+- Exit: hold ≤ 5 trading days (by 2 Dec close), no stop. Budget today Rs 20k; lab runs at 20k (cap Rs 500, aim Rs 1,000).
+- Post-mortem to be written at exit. Open question: what did the late entry cost vs the 09:20 price?
+- 12:25 rule change on the user's order ("more aggressive, need 5k today, no loss"): balanced entry threshold 0.55 → 0.40, every loss/lock rule kept (hard cap Rs 500, lock from +Rs 1,000). Lab restarted. Evidence before the change: 0.40 lost ~10× more than 0.55 in 2023-26 replays, and the aggressive persona (0.30) was already −967 today. Judge this tonight with `kq lab-replay 2026-11-25`; revert if worse.
+- **13:01 CLOSED (user: "exit now")** at the bid 38.80 → gross −3,010, charges ~68, **net −Rs 3,077**. NIFTY 25,917 → ~25,700 after entry.
+- **Post-mortem.** (1) Process error (mine): the swing has no stop by design (docs/19), and that conflicts with the user's compulsory Rs 500/day loss cap. I flagged "can go to zero" but did not ask before entering. Rule from now: any trade whose worst case exceeds the remaining day cap needs explicit user OK first. (2) Late entry at 11:25 instead of 09:20, into a falling afternoon. (3) Exit was a rule override after 1.5 h of a 5-day trade, so this result says nothing about the edge itself. Hypothesis to test tonight: did late entries (after 10:30) on Pro-signal days do worse than 09:20 entries in 2015-26?
+- **Hypothesis tested (13:20, research/proswing_entry_timing.py, 2015-26, 920 signals, model-priced):** late entry did NOT hurt (09:20 +793/trade, 11:30 +807, 12:30 +881), and a "don't chase" guard (skip if NIFTY already moved >0.5 sd toward the signal) LOWERED profit (11:30: +740). **Rejected, not adopted.** Today's loss was a normal losing trade (win rate ~38%).
+- **Decision:** the swing's risk (losing streaks of 10, max DD −75k/lot) does not fit Rs 20k with a Rs 500/day cap. Swing moves to the lab (not counted) unless the user explicitly OKs it.
+
+## 26 Nov 2026 (Thu): 0 live trades (paper). Why, and fixes
+- Runs: 09:27–10:05 seconds brain only, stopped on the user's order, restarted 13:12 as TWO brains (user choice): minute brain + seconds brain v2, each Rs 20k with its own Rs 500 cap. Network outage 13:35–13:52 (Kite API unreachable); the stream supervisor restarted the child.
+- **Minute brain, 0 trades.** (1) BUG: `kq smart` subscribes only NIFTY + options + Bank NIFTY, so futures OI, futures VWAP and stock breadth were 0 all session. It also skipped the Pro bias, the day rules and the pre-open context. Fix: the minute brain is now `kq lab --personas minute` (BASE, threshold 0.55, every feed); verified live at 14:36. (2) Normal: started 13:12, the bar rises to 0.70 after 13:30, entries stop at 14:30; max |score| was 0.36. The tested config averages ~1 trade per full day (908 in 958 replay days).
+- **Seconds brain, 0 trades.** All 56 entry checks (72 logged) were blocked by the worst-case rule: 1 lot = Rs 750–840 worst case vs Rs 500 room (natural urge stop ≈ 1.6 σ ≈ 11 option pts at 1-min ATR ~24). The Rs 200 rule (average predicted move, 1–4 pts) was never reached; in replays it passed 0 of ~500 checks.
+- **Fixes (user choices, 14:45):** (a) hard **money stop**: pull the stop in so 1 lot's worst case ≤ 95% of the room, never tighter than 0.5 σ; (b) the Rs 200 rule now uses **realistic upside** = 1.5 × the option's 2-min volatility × qty − charges.
+- **Replay with the fixes:** 25 Nov 3 trades, net −377 (1 win +159; money stops −353, −183). 26 Nov 2 trades, net −222 (win +114 after 59 s; money stop −336 after 19 s). Pattern: wins exit early on time pressure (+Rs 110–160) while money stops cost Rs 180–350, and one loss leaves too little room for another trade. Only 5 trades, so nothing is proven.
+- **Hypothesis to test (not adopted):** turn off time pressure while a trade is in profit (let winners run toward the 1.5 σ upside) so wins ≥ losses. Test on all recorded days before going live.
+- **Tested 26 Nov 15:20 (research/scalp_let_winners_run.py, all 3 recorded days, about 5 h of ticks):** time pressure while in profit ×1.0 / 0.5 / 0.25 / 0.0 gave 9 / 14 / 14 / 14 trades with net −957 / −970 / −835 / −822. Average win grew from +137 to +540 (avg loss about −160 to −176), so letting winners run fixes the payoff shape. But only 2–4 of 14 trades won (14–29%), and every variant lost on every day. Differences are within noise at this sample size. **Verdict:** the entry signal's hit rate is the real problem, not the exit. Not adopted yet (default stays 1.0) pending the user's call.
+
+## 27 Nov 2026 (Fri): two brains + one Big Move Hunter paper ticket
+- 09:14 start: recorder, minute brain, seconds brain v2 (each Rs 20k, Rs 500 cap). Bug: the minute brain crashed when started before 09:15 (history request with from > to); fixed in smartopt.bootstrap.
+- Pre-market: Asia strong (Kospi +3.4%, Nikkei +1.7%), US closed for Thanksgiving, crude +2.4%, INR weak 92.57, FII factor −0.71, India VIX 16.25. Pro z −0.35 (no new swing). Brain bias +1.
+- 09:5x the user asked for Rs 5k today. I explained that the Rs 500 cap needs 10:1 R:R. **The user explicitly OK'd one paper ticket with about Rs 2,800 worst case**, outside both brains' caps (research/bigmove_ticket.py).
+  - Rule: first 1-min close above the OR high (25,908.9) in 09:45–13:30, bias CALL.
+  - 1 lot ATM CE at the ask; stop −25% / Rs 2,800, target +45%, time exit 15:15.
+
+### Seconds brain trade 1: 25750 PE, +Rs 105 net (WIN)
+- 09:52:26 → 09:53:15 (49 s). Bought 65 × NIFTY 01-Dec 25750 PE @ 127.50 and sold @ 130.15; gross +172, charges 67, **net +105**.
+- Index 25,840.9 → 25,834.7 (−6 pts).
+- Entry: scalp score −1.74, in the top 3.8% (bar 1.63). Realistic upside +Rs 825. Money stop 2.7 pts, worst case Rs 475 (within the Rs 500 room).
+- Exit: urge 0.51 from **time pressure**, not adverse movement.
+- Note: the trade was AGAINST the Pro bias (+1, calls). The scalper uses the bias only as a feature, not a gate.
+- **What could have won more:** NIFTY kept falling to about 25,819 by 09:57, another 15 pts. Holding would have added roughly 6 option pts × 65 ≈ +Rs 350.
+- Same pattern as 25–26 Nov: wins are cut early by time pressure.
+- This supports the "no time pressure while in profit" hypothesis (26 Nov test: average win +137 → +540, but hit rate was the bigger problem). Not adopted mid-session; add 27 Nov to that test tonight.
+
+### Seconds brain trade 2: 25850 CE, −Rs 285 net (LOSS, money stop after 6 s)
+- 09:57:42 → 09:57:48. Bought 65 × 25850 CE @ 152.65 (ask) and sold @ 149.35 (bid); gross −214, charges 70, **net −285**. Day net −180.
+- Entry: scalp score +1.68 vs bar 1.66 (barely in), in the Pro-bias direction. Upside claimed +Rs 1,064. Money stop 3.2 pts, worst case Rs 575 (= 95% of the 605 room).
+- **Why it lost:** the index moved only −1.7 pts (about −0.85 option pts at delta 0.5), yet the option fell 3.3 pts. Most of the stop was used up by the bid-ask spread plus quote noise. The stop was hit by noise, not by a real move against us.
+- **What could have won:** NIFTY was 25,846 four minutes later (+11 pts from entry), so a stop outside the noise would have been a winner.
+- **Hypothesis (test tonight, not live):** a money stop narrower than about (spread + 1 s option noise) × 2 should mean SKIP, not a squeezed stop. Equivalently, require stop ≥ 1.0 σ(30 s) of the option. Check on all recorded days, including today.
+
+### Seconds brain trade 3: 25600 PE, −Rs 190 net (LOSS, money stop after 33 s)
+- 10:23:34 → 10:24:07. Bought 65 × 25600 PE (about 210 pts OTM) @ 82.15, sold @ 80.15; gross −130, charges 60, **net −190**. **Day net −369**, room left Rs 131, so the brain is effectively done for the day (charges alone are ~Rs 60).
+- Entry: score −1.43 vs bar 1.30. Upside +Rs 498, below the earlier trades. Money stop only **1.5 pts** (worst case Rs 304 within the 320 room). To fit the room, the brain went far OTM AND squeezed the stop.
+- Index +1.75 pts against us. The stop was hit by plain noise, again.
+- **Lesson (second time today; same as trade 2):** when room is small, the brain makes trades that are structurally losing. A 1.5-pt stop on a ~2-pt-noise option is ≥ 50% to hit before any signal plays out. This is the strongest evidence yet for the "skip instead of squeeze" rule (minimum stop ≥ spread + 1 σ(30 s) of the option). Test tonight on all 4 recorded days; propose it to the user, not live mid-session.
+- 10:53 the user said "stop all for some time": every process stopped (recorder, both brains, Big Move ticket, dashboard), all flat. Minute 0 trades; seconds 3 trades, −Rs 369; ticket never triggered.
+
+## 30 Nov 2026 (Mon): two brains, late start
+- 11:58 login (token from 27 Nov had expired). 11:59 start: recorder loop (525 instruments), minute brain (`kq lab --personas minute`), seconds brain v2 (`KQ_SCALP=1 kq stream --paper`), dashboard. Each brain Rs 20k, Rs 500 cap. Pro bias +1 (calls).
+- 12:00 minute brain: score near 0, blocked as choppy (12 crossings of the 21-min average in 30 min, H4). VIX 15.9, put wall 25,800, call wall 26,000, max pain 25,800.
+- Tomorrow (1 Dec) is the weekly expiry, so the `kq sell-weekly --paper` entry is today 15:15–15:25. Its worst case is above the Rs 500 cap, so it needs the user's explicit OK first.
+- Offline test started: research/scalp_skip_not_squeeze.py (min_stop_sigmas 0.5/0.75/1.0/1.25 × time_when_winning 1.0/0.0, recorded days 23–27 Nov).
+
+### Seconds brain trade 1: 25900 CE, −Rs 292 net (LOSS, adverse urge after 30 s)
+- 12:30:06 → 12:30:36. Bought 65 × NIFTY 01-Dec 25900 CE (ATM) @ 114.80 (ask), sold @ 111.30 (bid); gross −228, charges 64, **net −292**. Room left Rs 208.
+- Entry: score +2.33 vs bar 1.46 (top 7.7%), in the Pro-bias direction, rule score +0.60 (ORB 1.0, VWAP 0.8, trend 0.68). Upside +Rs 398. Worst case Rs 435.
+- **Why it lost:** the index moved only −0.7 pts (25,899.8 → 25,899.1), yet the option lost 3.5 pts. Almost all of the loss is bid-ask spread plus quote noise, not a real move against us. Third time in two sessions (27 Nov trades 2 and 3).
+- Note: the predicted move was tiny (+0.09 pts at 30 s, +0.34 at 300 s) against σ(30 s) of 4.7 pts. The entry came from the percentile rank alone; the models saw no edge.
+- **Hypothesis (being tested, not live):** require a predicted move or upside that clearly beats the round-trip spread, and skip squeezed stops (research/scalp_skip_not_squeeze.py).
+
+### Seconds brain trade 2: 25950 CE, −Rs 48 net (small loss, time exit after 50 s)
+- 12:46:41 → 12:47:31. Bought 65 × 25950 CE (about 50 pts OTM) @ 86.20, sold @ 86.40; gross +13, charges 61, **net −48**. **Day net −340**, room left about Rs 160. The brain is effectively done for the day.
+- Index +0.6 pts. The trade went nowhere and was closed on time pressure. Small room pushed it OTM again (worst case Rs 198).
+- Lesson: same as 27 Nov. Once room is under about Rs 250, every trade is charges plus noise. Candidate rule: stop trading when room < 2 × charges + the minimum sensible stop. Add it to the skip-vs-squeeze test.
+- **Tested 30 Nov 13:00 (research/scalp_skip_not_squeeze.py, recorded days 23/25/26/27 Nov, log logs/research_skip_squeeze_2026-11-30.log).** Baseline (min_stop 0.5, time pressure on): 12 trades, 3 wins, −1,233, 0/4 days positive. min_stop 1.0 (skip instead of squeeze): +187 with time on and +233 with time off. Time off at 0.5 gave +237; at 0.75 it gave +240. 1.25 was worse (−922 / −986). **Every positive total comes from ONE big winner (~+1,000 to +1,080) on a single day, and every variant is positive on at most 1 of 4 days.** Real signal: min_stop 1.0 doubled the hit rate (6/13 vs 3/12) and the 1.25 skip is too strict. But 4 days and ~12 trades cannot separate this from luck. **Not adopted.** Re-run when about 10 recorded days exist. Candidate default if the user wants a change now: min_stop_sigmas 1.0, time pressure unchanged (the only variant where the gain did not come from removing time pressure).
+
+### Minute brain: 2 trades, 2 wins, +Rs 875 net
+- **Trade 1, 25900 CE, +Rs 690 (TARGET).** 12:49:00 → 12:50:59. 65 @ 122.75 → 134.40, charges 68. NIFTY 25,912 broke the morning range (25,730–25,834). Score +0.60 (ORB +1.0, session +1.0, momentum +0.87), in the Pro-bias direction (UP). Index stop 11 pts, aim 22 pts. Hit +1R in 1 min, then target in 2 min.
+- **Trade 2, 25950 CE, +Rs 185 (LOCK).** 13:16:00 → 13:18:09. 65 @ 114.20 → 118.05, charges 65. Score +0.57 (ORB, trend +0.74, session). Reached +1R, then the 50% profit lock closed it as NIFTY pulled back.
+- **What worked:** both trades were range breakouts in the Pro-bias direction, with a high threshold (0.55) and an index-based stop outside noise (11–17 pts). Contrast with the seconds brain: the same 25900 CE bought 19 min earlier lost −292 on a 3.5-pt noise stop. **Same idea, same strike; the difference was stop width and holding time.**
+- **What could have won more:** trade 2's lock exited at +3.85 pts; check tonight whether NIFTY went on to the 33-pt aim (lock 50% vs trail).
+- Monitoring note (my error): the minute brain writes its trades file and log only at shutdown, so I reported "0 trades" all afternoon. Read runs/lab/minute/status.json for live trades.
+- **Day total: minute +875, seconds −340 → combined +Rs 535** (paper).
+- Seconds trade 2 detail (from the log): money stop was only **0.9 pts**, a squeezed stop again (the skip-vs-squeeze case).
+- **Weekly credit spread: SKIPPED** (no user OK before 15:25; worst case above the cap; the preview command was blocked by a permission check). Next entry: the day before next week's expiry.
+- 15:31 close: both brains ended normally; recorder loop stopped. Final (paper): minute +875 (2/2 wins), seconds −339 (0/2), combined **+Rs 536**.
+
+## 1 Dec 2026 (Tue): two brains, weekly expiry day
+- 09:26 login; 09:26:53 start: recorder loop (525 instruments), minute brain (`kq lab --personas minute`), seconds brain v2 (`KQ_SCALP=1 kq stream --paper`), dashboard. Each brain Rs 20k, Rs 500 cap. Pro bias +1 (calls).
+- 09:27: NIFTY 26,008 (gap up over 26,000; yesterday's close area ~25,900). Opening range so far 25,933–26,037, about 104 pts wide. VIX 15.98. Seconds brain σ(30 s) = 12.4 pts, about 2.6× yesterday's 4.7, so expect tight-cap skips.
+- Expiry day: today's NIFTY weeklies expire at 15:30, so theta and gamma are extreme after 13:00.

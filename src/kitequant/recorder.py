@@ -33,8 +33,19 @@ def constituents(path: Path = Path("config") / "nifty50.csv") -> list[str]:
         return [r["Symbol"].strip() for r in csv.DictReader(fh) if r.get("Symbol")]
 
 
-def build_universe(kite: Any, opt_near: int = 15, opt_next: int = 10) -> dict[int, dict[str, Any]]:
-    """token -> {sym, kind, ...} for everything we record."""
+def build_universe(
+    kite: Any, opt_near: int = 15, opt_next: int = 10, wide: bool = False
+) -> dict[int, dict[str, Any]]:
+    """token -> {sym, kind, ...} for everything we record.
+
+    wide=True (recorder only, 25 Nov): 3 NIFTY expiries x +-40/30/20 strikes plus BANKNIFTY
+    futures and +-25 strikes of its nearest expiry (kinds "bfut"/"bopt" so the NIFTY-only
+    streaming brain never mistakes them for NIFTY). ~630 instruments, well under Kite's 3000.
+    """
+    if wide:
+        uni = build_universe(kite, 40, 30)
+        _add_wide(kite, uni)
+        return uni
     today = now_ist().date()
     uni: dict[int, dict[str, Any]] = {
         tok: {"sym": name, "kind": "index"} for name, tok in INDEX_TOKENS.items()
@@ -71,6 +82,39 @@ def build_universe(kite: Any, opt_near: int = 15, opt_next: int = 10) -> dict[in
     return uni
 
 
+def _add_wide(kite: Any, uni: dict[int, dict[str, Any]], third: int = 20, bank: int = 25) -> None:
+    today = now_ist().date()
+    nfo = kite.instruments("NFO")
+    spot = float(kite.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
+    nopt = [r for r in nfo if r["name"] == "NIFTY" and r["instrument_type"] in ("CE", "PE")
+            and r["expiry"] >= today]
+    exps = sorted({r["expiry"] for r in nopt})
+    groups = []
+    if len(exps) >= 3:
+        groups.append(("opt", [r for r in nopt if r["expiry"] == exps[2]], spot, third))
+    b = [r for r in nfo if r["name"] == "BANKNIFTY" and r["expiry"] >= today]
+    for r in sorted((r for r in b if r["instrument_type"] == "FUT"), key=lambda r: r["expiry"])[:2]:
+        uni[int(r["instrument_token"])] = {"sym": r["tradingsymbol"], "kind": "bfut",
+                                           "expiry": str(r["expiry"])}
+    bopt = [r for r in b if r["instrument_type"] in ("CE", "PE")]
+    if bopt:
+        bspot = float(kite.ltp(["NSE:NIFTY BANK"])["NSE:NIFTY BANK"]["last_price"])
+        be = min(r["expiry"] for r in bopt)
+        groups.append(("bopt", [r for r in bopt if r["expiry"] == be], bspot, bank))
+    for kind, rows, px, width in groups:
+        strikes = sorted({float(r["strike"]) for r in rows})
+        if not strikes:
+            continue
+        i = min(range(len(strikes)), key=lambda j: abs(strikes[j] - px))
+        keep = set(strikes[max(0, i - width) : i + width + 1])
+        for r in rows:
+            if float(r["strike"]) in keep:
+                uni[int(r["instrument_token"])] = {
+                    "sym": r["tradingsymbol"], "kind": kind, "expiry": str(r["expiry"]),
+                    "strike": float(r["strike"]), "type": r["instrument_type"],
+                }
+
+
 def _compact(raw: dict[str, Any]) -> dict[str, Any]:
     ts = raw.get("exchange_timestamp") or raw.get("last_trade_time")
     out: dict[str, Any] = {
@@ -100,13 +144,15 @@ def _compact(raw: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def record(until: time = time(15, 31), out_root: Path = Path("data") / "raw") -> Path:
+def record(
+    until: time = time(15, 31), out_root: Path = Path("data") / "raw", stall_s: float = 20.0
+) -> Path:
     import kiteconnect as kc
 
     from kitequant.brokers.kite import KiteUnavailable, client, credentials, load_access_token
 
     kite = client()
-    uni = build_universe(kite)
+    uni = build_universe(kite, wide=True)
     api_key, _ = credentials()
     token = load_access_token(api_key)
     if token is None:
@@ -122,12 +168,15 @@ def record(until: time = time(15, 31), out_root: Path = Path("data") / "raw") ->
     fh = gzip.open(out, "at", encoding="utf-8")
     lock = threading.Lock()
     count = {"n": 0}
+    last_tick = {"m": _time.monotonic()}
 
     def on_ticks(ws: Any, ticks: list[dict[str, Any]]) -> None:
-        lines = [json.dumps(_compact(t), default=str) for t in ticks]
+        r = round(_time.time(), 3)  # local receive time (exchange `t` is whole seconds only)
+        lines = [json.dumps({**_compact(t), "r": r}, default=str) for t in ticks]
         with lock:
             fh.write("\n".join(lines) + "\n")
             count["n"] += len(lines)
+            last_tick["m"] = _time.monotonic()
 
     def on_connect(ws: Any, response: Any) -> None:
         toks = list(uni)
@@ -149,6 +198,15 @@ def record(until: time = time(15, 31), out_root: Path = Path("data") / "raw") ->
     try:
         while now_ist().time() < until:
             _time.sleep(1)
+            # 25 Nov watchdog: the socket once said "connected" yet delivered nothing for 70
+            # min. Silence in market hours -> exit (code 3) so the supervisor loop restarts us.
+            silent = _time.monotonic() - last_tick["m"]
+            if silent > stall_s and time(9, 15) <= now_ist().time() <= time(15, 30):
+                msg = f"{now_ist():%H:%M:%S} no ticks for {silent:.0f}s -> restart"
+                print(f"[recorder] {msg}", flush=True)
+                with (day_dir / "gaps.log").open("a", encoding="utf-8") as g:
+                    g.write(msg + "\n")
+                raise SystemExit(3)
             if _time.monotonic() - last_flush >= 5:
                 with lock:
                     fh.flush()
