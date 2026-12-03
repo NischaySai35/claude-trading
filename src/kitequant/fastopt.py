@@ -428,9 +428,20 @@ def stream_loop(
     last_status = now_ist() - timedelta(seconds=10)
     last_poll = now_ist()
     pollers = [t for t in traders if hasattr(t, "poll")]
+    # 1 Dec watchdog: no index tick for stall_s in market hours -> rebuild the socket
+    # (retried every stall_s until ticks return). Positions stay open and managed.
+    stall_s = 90.0
+    last_restart = now_ist()
     try:
         for item in stream:
             now = now_ist()
+            seen = max(stream.last_tick_at or last_restart, last_restart)
+            silent = (now - seen).total_seconds()
+            if silent > stall_s and time(9, 15) <= now.time() < time(15, 30):
+                msg = f"{now:%H:%M:%S} no ticks for {silent:.0f}s -> reconnect"
+                print(f"[watchdog] {msg}", flush=True)
+                stream.restart()
+                last_restart = now
             if pollers and (now - last_poll).total_seconds() >= poll_every_s:
                 pollers[0].poll(kite, sym_map, now)  # one API call, shared result
                 for t in pollers[1:]:

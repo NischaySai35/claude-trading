@@ -145,6 +145,9 @@ def run_child(stall_s: float = 20.0, until: time = UNTIL, out_dir: Path = OUT) -
         raise KiteUnavailable("No valid Kite session for today. Run:  kq login")
     uni_dict = build_universe(kite)
     eng = build_engine(kite, uni_dict, out_dir)
+    from kitequant.stream.risk import PAUSE_FILE
+
+    eng.risk.cfg.pause_file = PAUSE_FILE  # 2 Dec: seconds brain can be paused (practice mode)
     parser = TickParser()
     q: list[Tick] = []
     lock = threading.Lock()

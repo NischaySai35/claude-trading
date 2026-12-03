@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from pathlib import Path
+
+PAUSE_FILE = Path("runs") / "stream" / "PAUSE"
 
 LOT = 65
 
@@ -35,6 +38,7 @@ class RiskConfig:
     slip_min_pts: float = 1.0  # stop slippage allowance in option points (min)
     slip_frac: float = 0.25  # ...or this share of the stop distance
     max_trades: int = 20
+    pause_file: Path | None = None  # live only (run_child sets PAUSE_FILE); None in tests/replays
     # gap allowance beyond the stop, in units of |delta| x ATR1 (index points per minute):
     # tick mode checks stops every second (+0.4 s latency) -> ~3 sigma over 2 s ~ 0.55 ATR1;
     # minute replay checks once a minute, so one full adverse minute can pass the stop.
@@ -89,6 +93,10 @@ class RiskState:
     # ----------------------------------------------------------------- gates
     def can_enter(self, ts: float) -> str:
         """'' if a new entry is allowed now, else the reason."""
+        # 2 Dec (user decision): seconds brain paused = practice mode. It keeps deciding and
+        # logging, but opens nothing while runs/stream/PAUSE exists. Delete the file to resume.
+        if self.cfg.pause_file is not None and self.cfg.pause_file.exists():
+            return "paused (practice mode: runs/stream/PAUSE)"
         if self.halted:
             return f"halted: {self.halt_why}"
         if self.open_positions >= self.cfg.max_positions:

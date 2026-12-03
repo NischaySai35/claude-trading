@@ -295,7 +295,6 @@ class KiteTickStream:
     safety checks even when no ticks arrive."""
 
     def __init__(self, instruments: list[KiteInstrument]) -> None:
-        kc = _kiteconnect()
         api_key, _ = credentials()
         token = load_access_token(api_key)
         if token is None:
@@ -304,12 +303,27 @@ class KiteTickStream:
         self._q: queue.Queue[Tick] = queue.Queue(maxsize=100_000)
         self.last_tick_at: datetime | None = None
         self.connected = threading.Event()
-        self._ws = kc.KiteTicker(api_key, token)
-        self._ws.on_ticks = self._on_ticks
-        self._ws.on_connect = self._on_connect
-        self._ws.on_close = lambda ws, code, reason: self.connected.clear()
-        self._ws.on_error = lambda ws, code, reason: print(f"[ticker] error {code}: {reason}")
-        self._ws.on_reconnect = lambda ws, n: print(f"[ticker] reconnecting (attempt {n})")
+        self._api_key, self._token = api_key, token
+        self._ws = self._make_ws()
+
+    def _make_ws(self) -> Any:
+        ws = _kiteconnect().KiteTicker(self._api_key, self._token)
+        ws.on_ticks = self._on_ticks
+        ws.on_connect = self._on_connect
+        ws.on_close = lambda ws, code, reason: self.connected.clear()
+        ws.on_error = lambda ws, code, reason: print(f"[ticker] error {code}: {reason}", flush=True)
+        ws.on_reconnect = lambda ws, n: print(f"[ticker] reconnecting (attempt {n})", flush=True)
+        return ws
+
+    def restart(self) -> None:
+        """Drop the socket and open a fresh one; queued ticks and caller state are kept.
+        1 Dec: after a DNS outage KiteTicker stopped reconnecting silently, and the minute
+        brain sat blind from 11:32 to close."""
+        with contextlib.suppress(Exception):
+            self._ws.close()
+        self.connected.clear()
+        self._ws = self._make_ws()
+        self._ws.connect(threaded=True)
 
     def _on_connect(self, ws: Any, response: Any) -> None:
         tokens = list(self._by_token)

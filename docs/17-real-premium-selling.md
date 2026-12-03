@@ -164,3 +164,10 @@ For each entry day we have **both** real outcomes (the put spread and the call s
 - So a large part of NIFTY's result depends on *which* days happened to be entry days. It is not a universal "sell 1-DTE spreads" law.
 - NIFTY itself made only +1.4k across 2025–26 (2024 carried it).
 - **Not adding SENSEX.** The NIFTY rule stays a paper-trading *hypothesis* with a small, fragile edge. Live paper results now matter more than any further backtest.
+
+## Daily (overnight) selling, tested 2 Dec 2026 (research/daily_seller.py)
+The user wanted a seller that profits on most DAYS. Test: at EVERY close, sell a defined-risk spread on the nearest expiry ≥ d trading days away; buy it back at the next close (or settle if the next day is the expiry). Real NSE closes, today's charges, 0.5 pt slippage per leg per side, 2019-02 → 2026-11, 72 variants (trend spread / condor × sd 0.5/0.75/1.0 × wing 50/100 × d 1/2/3 × VRP off/1.2). Log: logs/research_daily_seller.log; table: runs/today/daily_seller.csv.
+- **Result: 0/72 positive in both halves; all 36 trend-spread variants lose in total.** The best was trend sd0.75 w100 d1 VRP 1.2: 1,116 trades, 64% win, **−52,860** (−47/trade).
+- **Why:** paying the entry AND exit spread on 2–4 legs every day (about 2 pts × 65 + charges) costs more than one night of theta. The weekly 1-DTE seller works because it pays costs once and lets the options EXPIRE (no exit cost) on the highest-theta day.
+- Condor rows show impossible losses (−32.6k on a 50-wing condor) from stale closes on illiquid strikes; condor results are excluded, not trusted. Trend-spread worst trades match their max loss, so those rows look sound.
+- **Verdict:** a daily seller is rejected. The seller brain stays the weekly 1-DTE trend + VRP spread (kq sell-weekly).

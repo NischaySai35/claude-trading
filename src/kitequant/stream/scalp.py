@@ -92,6 +92,11 @@ class ScalpConfig:
     money_stop: bool = True
     money_stop_use: float = 0.95  # use at most this share of the remaining room
     min_stop_sigmas: float = 0.5
+    # 2 Dec plan B (cost gate, OFF by default until tested): enter only if the models' own
+    # predicted index move, priced on the strike (move x |delta| x qty), is at least this many
+    # times the round-trip cost (bid-ask spread x qty + charges). 5 of 7 losers had ~0 predicted
+    # move and lost exactly spread + charges.
+    min_edge_cost_mult: float = 0.0
 
 
 def _sigmoid(x: float) -> float:

@@ -372,6 +372,13 @@ class Engine:
             if exp_rs < c.min_exp_profit_rs:
                 why.append(f"{k:.0f}: upside Rs {exp_rs:.0f} < Rs {c.min_exp_profit_rs:.0f}")
                 continue
+            if c.min_edge_cost_mult > 0:
+                edge = sc.expected_profit_rs(d, self.last_exp, delta, sz.qty, 0.0)
+                cost = max(q.ask - q.bid, 0.0) * sz.qty + charges * sz.lots
+                if edge < c.min_edge_cost_mult * cost:
+                    why.append(f"{k:.0f}: predicted edge Rs {edge:.0f} < "
+                               f"{c.min_edge_cost_mult:g}x cost Rs {cost:.0f}")
+                    continue
             plan = Plan("buy", d, int(c.hold_pref_s), 0.0, sref, 0.0, con, entry_ref=q.ask,
                         stop_pts=round(stop, 2), target_pts=1e9, delta=round(delta, 3),
                         gap_pts=round(gap, 2), lots=sz.lots, worst_case_rs=sz.worst_case_rs,

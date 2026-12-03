@@ -110,3 +110,64 @@ def test_target_exit_is_always_a_net_win(tmp_path: Path) -> None:
     for tr in t.trades:
         if tr.reason == "TARGET":
             assert tr.net > 0
+
+
+def test_stream_loop_watchdog_reconnects_on_silence(monkeypatch, tmp_path):
+    """1 Dec: socket went silent after a DNS outage and the minute brain sat blind for
+    3.5 h. With no ticks for > 90 s in market hours, stream_loop must rebuild the socket
+    and keep running (positions untouched)."""
+    from datetime import date, datetime, timedelta
+
+    import kitequant.brokers.kite as kite_mod
+    import kitequant.core.timeutil as tu
+    from kitequant.core.timeutil import IST
+    from kitequant.fastopt import stream_loop
+
+    clock = {"t": datetime(2026, 12, 1, 11, 30, tzinfo=IST)}
+
+    class FakeStream:
+        restarts = 0
+
+        def __init__(self, instruments):
+            self.last_tick_at = None
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def restart(self):
+            FakeStream.restarts += 1
+
+        def __iter__(self):
+            for _ in range(400):  # 400 silent 1-s heartbeats
+                clock["t"] += timedelta(seconds=1)
+                yield None
+
+    class FakeTrader:
+        def __init__(self):
+            self.closed: list[str] = []
+            self.trades: list = []
+            self.log_dir = tmp_path
+
+        def on_index_bar(self, b):
+            pass
+
+        def on_time(self, now):
+            pass
+
+        def write_status(self, now):
+            pass
+
+        def _close(self, now, why):
+            self.closed.append(why)
+
+    monkeypatch.setattr(kite_mod, "KiteTickStream", FakeStream)
+    monkeypatch.setattr(tu, "now_ist", lambda: clock["t"])
+    trader = FakeTrader()
+    stream_loop(None, [trader], "NIFTY", [], {}, time(15, 5))
+    # 400 s of silence, retry every > 90 s -> 4 reconnects, one END close at loop exit only
+    assert FakeStream.restarts == 4
+    assert trader.closed == ["END"]
+    assert date(2026, 12, 1) == clock["t"].date()
